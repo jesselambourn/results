@@ -197,13 +197,21 @@ function countDial(o, title) {
     needle: v == null ? 0 : v / 100, value: p1(v) + "%", unit: "of enrolment"
   }), (o.exp ? n0(o.in) + " of " + n0(o.exp) + " booths in" : n0(o.total) + " votes") + (b ? " · dashes: 2022 " + p1(b) + "%" : ""));
 }
+function estNote(t) {
+  var v = t.vec, f = t.fit || {}, k = t.key, fl = Object.keys(f.flows || {}).sort(function (a, b) { return (f.flows[b] || 0) - (f.flows[a] || 0); });
+  return "<b>Estimate.</b> The VEC is counting " + (v ? v.c.map(function (c) { return esc(pname(c.k)) + " " + p1(c.p); }).join(" v ") : "a different pair") +
+    " here, which looks like the wrong pair, so these figures are first preferences plus an estimate of where everyone else's preferences go. " +
+    (f.fitted ? "Preference flows are fitted from " + n0(f.booths) + " election-day booths in " + (f.seats || []).length + " seats where the VEC counts " + esc(pshort(t.c[0].k)) + " v " + esc(pshort(t.c[1].k)) + ". Checked against those seats' real 2CP counts, an estimate like this is usually within 1 to 3 points." : "Preference flows are assumed, as too few booths count this pair to fit them.") +
+    " Share of each party's preferences going to " + esc(pshort(t.c[0].k)) + ": " + fl.map(function (g) { return esc(g === "other" ? "others" : pshort(g)) + " " + Math.round(100 * f.flows[g]) + "%"; }).join(", ") + ". " +
+    (k ? esc(pname(k.to)) + " would need " + Math.round(100 * k.need) + "% of " + esc(pname(k.k)) + " preferences to draw level (the estimate gives " + Math.round(100 * k.flow) + "%). " : "");
+}
 function tcpDial(tcp) {
   var a = tcp.c[0], b = tcp.c[1], t = clamp((a.p || 0) / 100), lead = a.v >= b.v ? a : b;
   return dial("Two-candidate preferred", dialSvg({
     aria: "Two candidate preferred " + pname(a.k) + " " + p1(a.p) + " " + pname(b.k) + " " + p1(b.p),
     segs: tcp.total ? [{ t0: 0, t1: Math.max(0, t - 0.006), col: pcol(a.k) }, { t0: Math.min(1, t + 0.006), t1: 1, col: pcol(b.k) }] : [],
     ticks: [{ t: 0, label: "" }, { t: 0.5, label: "50" }, { t: 1, label: "" }], needle: tcp.total ? t : null,
-    value: tcp.total ? pshort(lead.k) + " " + p1(lead.p) : "–", unit: tcp.total ? "leads, 2CP %" : "no 2CP count yet"
+    value: tcp.total ? pshort(lead.k) + " " + p1(lead.p) : "–", unit: tcp.total ? (tcp.est ? "leads, estimated 2CP %" : "leads, 2CP %") : "no 2CP count yet"
   }), chip(a.k, pshort(a.k) + " " + p1(a.p)) + " &nbsp;v&nbsp; " + chip(b.k, pshort(b.k) + " " + p1(b.p)) + (tcp.same && swOf(lead) != null ? " · " + sg(swOf(lead)) + " to " + esc(pshort(lead.k)) : ""));
 }
 function quotaDial(row, positions) {
@@ -283,7 +291,7 @@ function districtTable(id, ds) {
     { h: "Counted", tip: "Votes counted as a share of enrolment", v: function (d) { return pct(d.total, d.enrol); }, r: function (d) { return p1(pct(d.total, d.enrol)) + "%"; } },
     { h: "Booths", v: function (d) { return d.exp ? d.in / d.exp : null; }, r: function (d) { return (d.in || 0) + "/" + (d.exp || "–"); } },
     { h: "Ahead", l: 1, v: function (d) { return d.lead ? pname(d.lead) : null; }, r: function (d) { if (!d.lead) return '<span class="dim">–</span>'; var t = d.tcp && d.tcp.total ? d.tcp.c[0].v >= d.tcp.c[1].v ? d.tcp.c[0] : d.tcp.c[1] : dLead(d); return chip(d.lead, pshort(d.lead) + " " + surname(t && t.name)) + (d.held && aggKey(d.held) !== aggKey(d.lead) ? '<span class="tag flip" title="A different party won in 2022">change</span>' : ""); } },
-    { h: "2CP %", tip: "Leader's two-candidate preferred share, where the VEC has started a 2CP count", v: function (d) { return d.tcp && d.tcp.total ? Math.max(d.tcp.c[0].p, d.tcp.c[1].p) : null; }, r: function (d) { if (!d.tcp || !d.tcp.total) return '<span class="dim">–</span>'; var a = d.tcp.c[0], b = d.tcp.c[1], w = a.v >= b.v ? a : b, l = w === a ? b : a; return '<span class="num">' + p1(w.p) + '</span> <span class="dim">v ' + esc(pshort(l.k)) + "</span>"; } },
+    { h: "2CP %", tip: "Leader's two-candidate preferred share, where the VEC has started a 2CP count", v: function (d) { return d.tcp && d.tcp.total ? Math.max(d.tcp.c[0].p, d.tcp.c[1].p) : null; }, r: function (d) { if (!d.tcp || !d.tcp.total) return '<span class="dim">–</span>'; var a = d.tcp.c[0], b = d.tcp.c[1], w = a.v >= b.v ? a : b, l = w === a ? b : a; return '<span class="num">' + p1(w.p) + '</span> <span class="dim">v ' + esc(pshort(l.k)) + "</span>" + (d.tcp.est ? ' <span class="tag" title="Estimate: the VEC is counting a different pair here">est</span>' : ""); } },
     { h: "2CP swing", tip: "Only where the same two parties made the final count in 2022", v: function (d) { if (!d.tcp || !d.tcp.total || !d.tcp.same) return null; var w = d.tcp.c[0].v >= d.tcp.c[1].v ? d.tcp.c[0] : d.tcp.c[1]; return swOf(w); }, r: function (d) { if (!d.tcp || !d.tcp.total) return '<span class="dim">–</span>'; if (!d.tcp.same) return '<span class="dim" title="A different pair made the final count in 2022">new pair</span>'; var w = d.tcp.c[0].v >= d.tcp.c[1].v ? d.tcp.c[0] : d.tcp.c[1]; return swcell(swOf(w), w.k, 15); } },
     { h: esc(pshort(ST.focus)) + " %", v: function (d) { var c = dFocus(d); return c && d.formal ? c.p : null; }, r: function (d) { var c = dFocus(d); return c ? '<span class="num">' + p1(d.formal ? c.p : null) + "</span>" : '<span class="dim" title="Not standing here">n/a</span>'; } },
     { h: "2022 %", v: function (d) { var c = dFocus(d); return c ? c.bp : null; }, r: function (d) { var c = dFocus(d); return '<span class="dim">' + (c && c.new ? "new" : p1(c ? c.bp : null)) + "</span>"; } },
@@ -417,7 +425,7 @@ function vLatest() {
     var cs = order.map(function (i) { var c = d.cands[i], p = pct(b.v[i], b.f), q = b.bv ? pct(b.bv[i], b.bf) : null; return chip(c.k, pshort(c.k) + " " + p1(p) + "%") + (q != null && !c.new ? ' <span class="dim">' + sg(p - q) + "</span>" : ""); });
     if (r.fi >= 0 && order.indexOf(r.fi) < 0) cs.push(chip(ST.focus, pshort(ST.focus) + " " + p1(r.p) + "%") + (r.sw != null ? ' <span class="dim">' + sg(r.sw) + "</span>" : ""));
     var tcp = "";
-    if (b.tc && d.tcp) { var tp = pct(b.tc[0], b.tc[0] + b.tc[1]), tq = b.btc ? pct(b.btc[0], b.btc[0] + b.btc[1]) : null; tcp = "2CP " + esc(pshort(d.tcp.c[0].k)) + " " + p1(tp) + " v " + esc(pshort(d.tcp.c[1].k)) + " " + p1(100 - tp) + (tq != null && d.tcp.same ? ' <span class="dim">(' + sg(tp - tq) + " to " + esc(pshort(d.tcp.c[0].k)) + ")</span>" : ""); }
+    if (b.tc && d.tcp) { var tp = pct(b.tc[0], b.tc[0] + b.tc[1]), tq = b.btc ? pct(b.btc[0], b.btc[0] + b.btc[1]) : null; tcp = (d.tcp.est ? "Est. 2CP " : "2CP ") + esc(pshort(d.tcp.c[0].k)) + " " + p1(tp) + " v " + esc(pshort(d.tcp.c[1].k)) + " " + p1(100 - tp) + (tq != null && d.tcp.same ? ' <span class="dim">(' + sg(tp - tq) + " to " + esc(pshort(d.tcp.c[0].k)) + ")</span>" : ""); }
     var isNew = SEEN && b.t > SEEN;
     h += '<div class="fi' + (tset[d.id] === 1 ? " tg" : "") + '"><div class="tm">' + hm(b.t) + '</div><div class="bd"><div class="hd"><b>' + esc(b.n) + '</b><a class="lnk" href="#d-' + d.id + '">' + esc(d.name) + "</a>" + (isNew ? '<span class="new">New</span>' : "") + '<span class="dim">' + n0(b.f) + " formal" + (b.bf ? " · 2022: " + n0(b.bf) : " · no 2022 match") + "</span>" + '</div><div class="cs">' + cs.join("") + "</div>" + (tcp ? '<div class="cs">' + tcp + "</div>" : "") + "</div></div>";
   });
@@ -519,12 +527,12 @@ function vDistrict(d) {
   ], d.cands, { sort: 2 }));
   if (d.tcp) {
     var t = d.tcp, bp = t.basePair;
-    h += sec("Two-candidate preferred", table("d-t", [
+    h += sec(t.est ? "Two-candidate preferred (estimate)" : "Two-candidate preferred", table("d-t", [
       { h: "Candidate", l: 1, cls: "name", r: function (c) { return esc(c.name); } }, { h: "Party", l: 1, r: function (c) { return chip(c.k); } },
       { h: "Votes", r: function (c) { return n0(c.v); } }, { h: "%", r: function (c) { return '<span class="num">' + p1(c.p) + "</span>"; } },
       { h: "", l: 1, cls: "barc", r: function (c) { return bar(c.p, 100, c.k); } },
       { h: "2022 %", r: function (c) { return '<span class="dim">' + p1(c.bp) + "</span>"; } }, { h: "Swing", r: function (c) { return swcell(swOf(c), c.k, 15); } }
-    ], t.c), "", (t.in != null ? t.in + " booths in the 2CP count. " : "") + (t.same ? "" : bp ? "No 2CP swing: the final 2022 count here was " + bp.map(function (x) { return esc(pname(x.k)) + " " + p1(x.p); }).join(" v ") + ", a different pair." : "No 2022 two-candidate result to compare."));
+    ], t.c), "", (t.est ? estNote(t) : "") + (t.in != null ? t.in + " booths in the 2CP count. " : "") + (t.same ? "" : bp ? "No 2CP swing: the final 2022 count here was " + bp.map(function (x) { return esc(pname(x.k)) + " " + p1(x.p); }).join(" v ") + ", a different pair." : "No 2022 two-candidate result to compare."));
   }
   var ti = fc ? d.cands.indexOf(fc) : (top[0] ? d.cands.indexOf(top[0]) : 0), tk = d.cands[ti] ? d.cands[ti].k : null;
   h += sec("By vote type", table("d-v", [
@@ -543,7 +551,7 @@ function vDistrict(d) {
   // every candidate at every booth
   h += sec("All candidates by booth", table("d-ba", [{ h: "Booth", l: 1, cls: "name", v: function (b) { return b.n; }, r: function (b) { return esc(b.n); } }, { h: "Formal", v: function (b) { return b.f; }, r: function (b) { return n0(b.f); } }].concat(d.cands.map(function (c, i) {
     return { h: '<i class="dot" style="background:' + pcol(c.k) + '"></i> ' + esc(pshort(c.k) === "IND" ? surname(c.name) : pshort(c.k)), tip: c.name + " (" + pname(c.k) + "): % of formal votes, with booth swing since 2022 beneath", v: function (b) { return pct(b.v[i], b.f); }, r: function (b) { var p = pct(b.v[i], b.f), q = b.bv ? pct(b.bv[i], b.bf) : null; return '<span class="num">' + p1(p) + '</span><br><span class="dim">' + sg(p != null && q != null && !c.new ? p - q : null) + "</span>"; } };
-  })).concat(d.tcp && d.tcp.total ? [{ h: "2CP " + esc(pshort(d.tcp.c[0].k)), v: function (b) { return b.tc ? pct(b.tc[0], b.tc[0] + b.tc[1]) : null; }, r: function (b) { var p = b.tc ? pct(b.tc[0], b.tc[0] + b.tc[1]) : null, q = b.btc ? pct(b.btc[0], b.btc[0] + b.btc[1]) : null; return '<span class="num">' + p1(p) + '</span><br><span class="dim">' + sg(p != null && q != null ? p - q : null) + "</span>"; } }] : []), d.booths.filter(function (b) { return b.f; }), { sort: 0, dir: 1 }), "", "Each cell is the share of formal votes, with the booth's swing since 2022 beneath.");
+  })).concat(d.tcp && d.tcp.total ? [{ h: (d.tcp.est ? "Est. 2CP " : "2CP ") + esc(pshort(d.tcp.c[0].k)), v: function (b) { return b.tc ? pct(b.tc[0], b.tc[0] + b.tc[1]) : null; }, r: function (b) { var p = b.tc ? pct(b.tc[0], b.tc[0] + b.tc[1]) : null, q = b.btc ? pct(b.btc[0], b.btc[0] + b.btc[1]) : null; return '<span class="num">' + p1(p) + '</span><br><span class="dim">' + sg(p != null && q != null ? p - q : null) + "</span>"; } }] : []), d.booths.filter(function (b) { return b.f; }), { sort: 0, dir: 1 }), "", "Each cell is the share of formal votes, with the booth's swing since 2022 beneath.");
   ST.focus = saved;
   return h;
 }

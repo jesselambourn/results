@@ -27,6 +27,8 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from typing import Any
 
+from . import tcpfix
+
 PARTIES = {
     "socialists": ("Victorian Socialists", "VS"),
     "labor": ("Labor", "ALP"),
@@ -221,6 +223,7 @@ def _district(c, bc, L: Labels, expected_booths: list[str], stats: dict, ex: dic
 
     like, tlike = Like(), Like()
     booths_out = []
+    brefs: dict[int, dict] = {}
     seen = set()
     for p in _pp(c):
         pfp = p.get("firstPreferences") or {}
@@ -237,6 +240,8 @@ def _district(c, bc, L: Labels, expected_booths: list[str], stats: dict, ex: dic
         if tcp and sum(ptc.get(i, 0) for i in tcp_ids):
             row["tc"] = [ptc.get(i, 0) for i in tcp_ids]
         bp = base_booth(bname)
+        if bp is not None:
+            brefs[id(row)] = bp
         if f:
             stats["booths"] += 1
         if bp is not None:
@@ -320,6 +325,10 @@ def _district(c, bc, L: Labels, expected_booths: list[str], stats: dict, ex: dic
             bp = _pct(_votes(btcp_by_key[k]), btt) if same_pair and btt else None
             tcp_out["c"].append({"name": ci.get("name") or ci.get("candidateName"), "k": k, "v": _votes(x), "p": p,
                                  "bp": bp, "sw": tlike.swing(k) if same_pair else None, "raw": _diff(p, bp) if tt else None})
+
+    fix = (ex.get("tcp_fix") or {}).get(dn)
+    if fix and formal:
+        tcp_out = _fixed_tcp(fix, cands_out, tcp_out, booths_out, keys, brefs, btcp, ck, formal)
 
     # who is ahead, and who won last time
     lead = None
@@ -512,6 +521,55 @@ def is_sample(data: dict[str, Any]) -> bool:
     return any(str(v).startswith("State2022") for v in (data.get("files") or {}).values())
 
 
+def _fixed_tcp(fix, cands_out, vec, booths_out, keys, brefs, btcp, ck, formal):
+    """Replace the VEC's 2CP (wrong pair) with an estimate for the right pair, from first preferences."""
+    pair = tuple(fix["pair"])
+    flows = fix["flows"]
+    btkeys = sorted(ck(x) for x in btcp)
+    same = btkeys == sorted(pair)
+    btt = sum(_votes(x) for x in btcp)
+    bpk = {ck(x): _votes(x) for x in btcp}
+    for row in booths_out:
+        row.pop("tc", None)
+        row.pop("btc", None)
+        if row.get("f"):
+            ea, eb = tcpfix.estimate(_sum_keys(keys, row["v"]), pair, flows)
+            row["tc"] = [round(ea), round(eb)]
+        bp = brefs.get(id(row))
+        if same and bp is not None:
+            bptc = _by_key((bp.get("twoCandidatePreferred") or {}).get("candidate") or [], ck)
+            if sum(bptc.values()):
+                row["btc"] = [bptc.get(k, 0) for k in pair]
+    ea, eb = tcpfix.estimate({c["k"]: c["v"] for c in cands_out}, pair, flows)
+    out = {"c": [], "total": round(ea + eb), "same": same, "est": True, "in": None,
+           "basePair": [{"k": ck(x), "p": _pct(_votes(x), btt)} for x in btcp] if btt else None,
+           "fit": {k: fix[k] for k in ("flows", "booths", "seats", "fitted", "rmse") if k in fix},
+           "vec": {"c": [{"k": c["k"], "name": c["name"], "v": c["v"], "p": c["p"]} for c in vec["c"]],
+                   "total": vec["total"]} if vec else None}
+    # the biggest other party, and the share of its preferences the trailing candidate would need to win
+    others = defaultdict(int)
+    for c in cands_out:
+        g = tcpfix.group(c["k"], pair)
+        if g not in pair:
+            others[g] += c["v"]
+    if others:
+        g, gv = max(others.items(), key=lambda x: x[1])
+        f = flows.get(g, flows.get("other", 0.5))
+        trail = 0 if ea < eb else 1
+        rest_a = ea - gv * f  # A's estimate without that party's preferences
+        need_a = ((ea + eb) / 2 - rest_a) / gv if gv else None  # flow to A that makes it 50-50
+        if need_a is not None:
+            out["key"] = {"k": g, "v": gv, "flow": round(f if trail == 0 else 1 - f, 3),
+                          "need": round(need_a if trail == 0 else 1 - need_a, 3), "to": pair[trail]}
+    for k, v in zip(pair, (ea, eb)):
+        cand = next((c for c in cands_out if c["k"] == k or (k == "ind" and c["k"].startswith("ind:"))), None)
+        p = _pct(v, ea + eb)
+        bp = _pct(bpk.get(k, 0), btt) if same and btt else None
+        out["c"].append({"name": cand["name"] if cand else k, "k": cand["k"] if cand else k, "v": round(v), "p": p,
+                         "bp": bp, "sw": _diff(p, bp), "raw": _diff(p, bp)})
+    return out
+
+
 def build_model(cur: dict[str, Any], base: dict[str, Any] | None, status: str | None = None,
                 extras: dict[str, Any] | None = None) -> dict[str, Any]:
     """extras (all optional, from local files, see load_extras): coords {(district, booth): (lat, lon)},
@@ -551,6 +609,15 @@ def build_model(cur: dict[str, Any], base: dict[str, Any] | None, status: str | 
         for k, n in bv.items():
             ubvotes[k] += n
         ubformal += bf
+
+    over = {norm(k): tuple(tcpfix.party_key(x) for x in v) for k, v in (ex.get("tcp_overrides") or {}).items()}
+    if over:
+        dname = lambda c: norm((c.get("pollingDistrictIdentifier") or {}).get("name") or c["contestIdentifier"]["contestName"])
+        fits = {}
+        for dn_, pair in over.items():
+            if pair not in fits:
+                fits[pair] = tcpfix.fit_flows(_lh(cur), pair, lambda x: L.cand(x["candidateIdentifier"]), set(over), dname)
+        ex["tcp_fix"] = {dn_: fits[pair] for dn_, pair in over.items()}
 
     districts, parts, dparts = [], [], {}
     for c in _lh(cur):
@@ -618,6 +685,8 @@ def load_extras(folder) -> dict[str, Any]:
     venues-2026.csv / venues-2022.csv  voting centre lists with columns district, location,
         lat, lon, and for 2026 match2022_district / match2022_location (booths renamed since 2022)
     targets.json  {"districts": ["Footscray", ...], "regions": ["Northern Metropolitan", ...]}
+    tcp-overrides.json  {"Thomastown": ["ALP", "LIB"], ...}: seats where the VEC counts the wrong 2CP pair;
+        the page shows an estimate for the named pair instead (see tcpfix.py)
     """
     import csv
     import json
@@ -647,4 +716,7 @@ def load_extras(folder) -> dict[str, Any]:
     t = folder / "targets.json"
     if t.exists():
         ex["targets"] = json.loads(t.read_text())
+    o = folder / "tcp-overrides.json"
+    if o.exists():
+        ex["tcp_overrides"] = json.loads(o.read_text())
     return ex
