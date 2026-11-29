@@ -495,6 +495,18 @@ def _region(c, bc, L: Labels, group_names: dict[int, str], stats: dict):
                 bt["ung"] = bu
             like.add(tf, tally_type(fp, t), btf, bt)
 
+    types_out = []
+    for t in list(ftypes) + [t for t in bftypes if t not in ftypes]:
+        tf, btf = ftypes.get(t, 0), bftypes.get(t, 0)
+        if not (tf or btf):
+            continue
+        tv = tally_type(fp, t)
+        bt = _type_votes(bfp.get("group") or [], bgk, t, lambda g: g.get("groupVotes"))
+        bu = sum(_vbt(x).get(t, 0) for x in bfp.get("ungroupedCandidate") or [])
+        if bu:
+            bt["ung"] = bu
+        types_out.append({"t": t, "f": tf, "v": [tv.get(k, 0) for k in keys], "bf": btf, "bv": [bt.get(k, 0) for k in keys]})
+
     positions = c.get("numberOfPositions") or 5
     quota = (c.get("quota") or {}).get("value")
     qsrc = "VEC" if quota else None
@@ -508,7 +520,7 @@ def _region(c, bc, L: Labels, group_names: dict[int, str], stats: dict):
         "upper": {"enrol": c.get("enrolment"), "formal": formal, "informal": _votes(fp.get("informal")), "total": total,
                   "in": fp.get("pollingPlacesReturned"), "exp": fp.get("pollingPlacesExpected"),
                   "positions": positions, "quota": quota, "quotaSrc": qsrc, "declared": bool(c.get("declared")),
-                  "rows": rows, "keys": keys, "booths": booths_out, "hasBase": bool(bformal),
+                  "rows": rows, "keys": keys, "booths": booths_out, "types": types_out, "hasBase": bool(bformal),
                   "matched": _pct(like.cf, formal), "bTotal": _votes(bfp.get("total")), "bEnrol": (bc or {}).get("enrolment")},
     }, like, votes, bvotes, bformal
 

@@ -512,6 +512,31 @@ function vState() {
   h += sec(esc(pname(f)) + " by district", swingBars(ds.map(function (d) { var c = dFocus(d); return { n: d.name, sw: d.formal ? swOf(c) : null, tip: c ? p1(c.p) + "% now" : "" }; }), f, "Swing by district") || '<div class="empty">No district has a ' + esc(pname(f)) + " swing to show yet.</div>", "", "Lower house first preference swing in each district where " + esc(pname(f)) + " is standing and votes are in (" + swLabel() + ").");
   return h;
 }
+var VT_NAMES = { ordinary: "Election day booths", early: "Early", evcEarly: "Early voting centre", postal: "Postal", absent: "Absent", provisional: "Provisional", markedAsVoted: "Marked as voted", mobileVotingEarly: "Mobile" };
+function upTypes(regs, f) {
+  var by = {}, order = [];
+  regs.forEach(function (r) { var u = r.upper, i = u.keys.indexOf(f); (u.types || []).forEach(function (x) {
+    var o = by[x.t]; if (!o) { o = by[x.t] = { t: x.t, f: 0, bf: 0, v: 0, bv: 0, has: false }; order.push(x.t); }
+    o.f += x.f; o.bf += x.bf; if (i >= 0) { o.v += x.v[i]; o.bv += x.bv[i]; o.has = true; }
+  }); });
+  return order.map(function (t) { return by[t]; });
+}
+function upTypesTable(id, regs) {
+  var f = ST.focus, rows = upTypes(regs, f), has = rows.some(function (x) { return x.has; });
+  if (!rows.length) return '<div class="empty">No vote type breakdown yet.</div>';
+  var tot = { t: "_all", f: 0, bf: 0, v: 0, bv: 0 }; rows.forEach(function (x) { tot.f += x.f; tot.bf += x.bf; tot.v += x.v; tot.bv += x.bv; });
+  var sw = function (x) { var a = pct(x.v, x.f), b = pct(x.bv, x.bf); return a != null && b != null && x.f ? a - b : null; };
+  return table(id, [
+    { h: "Vote type", l: 1, cls: "name", r: function (x) { return x.t === "_all" ? "<b>All types</b>" : esc(VT_NAMES[x.t] || x.t); } },
+    { h: "Formal", r: function (x) { return n0(x.f); } },
+    { h: "2022 formal", r: function (x) { return '<span class="dim">' + n0(x.bf) + "</span>"; } },
+    { h: "In vs 2022", tip: "Formal upper house votes of this type counted so far, against the 2022 final number", r: function (x) { return x.bf ? p1(pct(x.f, x.bf)) + "%" : "–"; } },
+    { h: esc(pshort(f) || pname(f)) + " votes", r: function (x) { return has ? n0(x.v) : "–"; } },
+    { h: esc(pshort(f) || pname(f)) + " %", r: function (x) { return '<span class="num">' + (has && x.f ? p1(pct(x.v, x.f)) : "–") + "</span>"; } },
+    { h: "2022 %", r: function (x) { return '<span class="dim">' + (has && x.bf ? p1(pct(x.bv, x.bf)) : "–") + "</span>"; } },
+    { h: "Swing", tip: "Share of this vote type now minus its 2022 final share", r: function (x) { return swcell(has ? sw(x) : null, f, 10); } }
+  ], rows.concat([tot]));
+}
 function upAreaNote() { var a = curArea(); return a ? '<div class="note">The area filter (' + esc(a.name) + ') only applies to the lower house. The upper house is counted by region, so these pages show all of Victoria.</div>' : ""; }
 function vUpper() {
   var up = M.state.upper, f = ST.focus;
@@ -519,6 +544,7 @@ function vUpper() {
   h += targetsSection("up");
   h += sec("Upper house", '<div class="dials">' + countDial(up, "Upper house counted") + swingDials(up.rows, 5) + "</div>", "", "Dials show the first preference swing since 2022 across all regions, in percentage points (" + swLabel() + ").");
   h += sec("Upper house first preferences", partyTable("s-up", up.rows, up));
+  h += sec("By vote type", upTypesTable("s-vt", M.regions), "", "Upper house votes counted so far by how they were cast, across all regions, with " + esc(pname(f)) + "'s share of each. The 2022 columns are the final 2022 count.");
   h += sec(esc(pname(f)) + " swing by region", swingBars(M.regions.map(function (r) { var x = row(r.upper.rows, f); return { n: r.name, sw: r.upper.formal ? swOf(x) : null, tip: x ? p1(x.p) + "% now" : "" }; }), f, "Upper house swing by region") || '<div class="empty">No upper house swing to show yet.</div>');
   h += sec("All regions", regionTable("s-regs", "up"));
   return h;
@@ -583,6 +609,7 @@ function vRegion(r) {
   var f = ST.focus, u = r.upper, fr = row(u.rows, f) || u.rows[0], ds = r.districts.map(distById).filter(Boolean);
   var h = tabs("regions") + '<div class="head"><div><h2>' + htag("up") + esc(r.name) + ' Region</h2><div class="crumbs"><a class="lnk" href="#upper">Upper house</a> › <a class="lnk" href="#regions">Regions</a> › ' + esc(r.name) + ' · <a class="lnk" href="#lr-' + r.id + '">Lower house in this region</a></div></div><span class="sub">' + n0(u.total) + " upper house votes counted · " + u.positions + " seats" + (u.quota ? " · quota " + n0(u.quota) + " (" + esc(u.quotaSrc) + ")" : "") + "</span></div>";
   h += sec("Upper house", '<div class="dials">' + countDial(u) + (fr ? quotaDial(fr, u.positions) : "") + swingDials(u.rows, 4) + "</div>" + partyTable("r-up", u.rows, u, false, true));
+  h += sec("By vote type", upTypesTable("r-vt", [r]), "", "Upper house votes counted so far in this region by how they were cast, with " + esc(pname(f)) + "'s share of each. The 2022 columns are the final 2022 count.");
   var fi = u.keys.indexOf(f), k = fi >= 0 ? f : (u.rows[0] ? u.rows[0].k : null); if (fi < 0 && k) fi = u.keys.indexOf(k);
   var br = u.booths.map(function (b) { var p = b.f ? pct(b.v[fi], b.f) : null, bp = b.bv ? pct(b.bv[fi], b.bf) : null; return { b: b, p: p, bp: bp, sw: p != null && bp != null ? p - bp : null }; });
   var R = swingRange(br.map(function (x) { return x.sw; }));
