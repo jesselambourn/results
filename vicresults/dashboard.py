@@ -454,17 +454,23 @@ def _region(c, bc, L: Labels, group_names: dict[int, str], stats: dict):
             pv = tallyf(pfp)
             f = _votes(pfp.get("formal")) or sum(pv.values())
             nm = p["pollingPlaceIdentifier"].get("name") or ""
-            e = out.setdefault(norm(nm), [nm, 0, defaultdict(int)])
+            e = out.setdefault(norm(nm), [nm, 0, defaultdict(int), None, p["pollingPlaceIdentifier"]])
             e[1] += f
             for k, v in pv.items():
                 e[2][k] += v
+            t = p.get("updated") or pfp.get("updated")
+            if f and t and (e[3] is None or t > e[3]):
+                e[3] = t
         return out
 
     bbooths = merged(_pp(bc or {}), btally)
     like = Like()
     booths_out = []
-    for nk, (bname, f, pv) in merged(_pp(c), tally).items():
+    for nk, (bname, f, pv, bt, ppi) in merged(_pp(c), tally).items():
         row = {"n": bname, "f": f, "v": [pv.get(k, 0) for k in keys]}
+        if bt:
+            row["t"] = bt
+        _put_cls(row, ppi)
         if f:
             stats["uBooths"] += 1
         bp = bbooths.get(nk)

@@ -356,7 +356,7 @@ function swingBars(items, k, title) {
 }
 function sec(title, body, extra, note) { return '<section><div class="sec-head"><h3>' + title + "</h3>" + (extra || "") + "</div>" + (note ? '<div class="note">' + note + "</div>" : "") + body + "</section>"; }
 var LO_TABS = [["state", "Overview"], ["latest", "Latest booths"], ["districts", "Districts"], ["lregions", "By region"], ["booths", "Booths"]];
-var UP_TABS = [["upper", "Overview"], ["regions", "Regions"], ["ubooths", "Booths"]];
+var UP_TABS = [["upper", "Overview"], ["ulatest", "Latest booths"], ["regions", "Regions"], ["ubooths", "Booths"]];
 function houseOf(cur) { return cur === "method" ? "" : cur === "compare" ? "cmp" : UP_TABS.some(function (t) { return t[0] === cur; }) ? "up" : "lo"; }
 function tabs(cur) {
   var hs = houseOf(cur), lo = M.state.lower, up = M.state.upper;
@@ -465,6 +465,29 @@ function vLatest() {
   h += "</div>";
   if (total > ST.feedLimit) h += '<button class="seg" id="feed-more" style="border-radius:6px;align-self:start">Show 100 more</button>';
   try { if (newest) localStorage.setItem("vrb-seen", newest); } catch (e) {}
+  return h;
+}
+var USEEN = null; try { USEEN = localStorage.getItem("vrb-useen"); } catch (e) {}
+function vULatest() {
+  var T = (M.meta && M.meta.targets) || {}, tset = {}, f = ST.focus; (T.regions || []).forEach(function (id) { tset[id] = 1; });
+  var items = [];
+  M.regions.forEach(function (r) { if (ST.feedTargets && !tset[r.id]) return; r.upper.booths.forEach(function (b) { if (b.f && b.t && bkeep(b, true)) items.push({ r: r, b: b }); }); });
+  items.sort(function (a, b) { return a.b.t < b.b.t ? 1 : a.b.t > b.b.t ? -1 : 0; });
+  var total = items.length, newest = total ? items[0].b.t : null;
+  var h = tabs("ulatest") + '<div class="head"><h2>' + htag("up") + 'Latest booths</h2><span class="sub">' + n0(total) + " upper house booths reported" + (newest ? ", newest at " + hm(newest) : "") + "</span></div>" + upAreaNote();
+  h += '<div class="feedctl"><label class="ctl"><input type="checkbox" id="feed-tg"' + (ST.feedTargets ? " checked" : "") + "> Target regions only</label>" + boothFilters(true) + '<span class="note">Newest first, by the time the VEC updated each booth\'s upper house count. Swings compare each booth with the same booth in 2022. “New” marks booths that arrived since you last opened this tab.</span></div><div class="feed">';
+  items.slice(0, ST.feedLimit).forEach(function (it) {
+    var r = it.r, b = it.b, u = r.upper, fi = u.keys.indexOf(f);
+    var order = b.v.map(function (v, i) { return i; }).sort(function (x, y) { return b.v[y] - b.v[x]; }).slice(0, 4);
+    if (fi >= 0 && order.indexOf(fi) < 0) order.push(fi);
+    var cs = order.map(function (i) { var k = u.keys[i], p = pct(b.v[i], b.f), q = b.bv ? pct(b.bv[i], b.bf) : null; return chip(k, (pshort(k) || pname(k)) + " " + p1(p) + "%") + (q != null ? ' <span class="dim">' + sg(p - q) + "</span>" : ""); });
+    var isNew = USEEN && b.t > USEEN;
+    h += '<div class="fi' + (tset[r.id] ? " tg" : "") + '"><div class="tm">' + hm(b.t) + '</div><div class="bd"><div class="hd"><b>' + esc(b.n) + '</b><a class="lnk" href="#r-' + r.id + '">' + esc(r.name) + "</a>" + (isNew ? '<span class="new">New</span>' : "") + '<span class="dim">' + n0(b.f) + " formal" + (b.bf ? " · 2022: " + n0(b.bf) : " · no 2022 match") + "</span>" + '</div><div class="cs">' + cs.join("") + "</div></div></div>";
+  });
+  if (!items.length) h += '<div class="empty">No upper house booths have reported yet.</div>';
+  h += "</div>";
+  if (total > ST.feedLimit) h += '<button class="seg" id="feed-more" style="border-radius:6px;align-self:start">Show 100 more</button>';
+  try { if (newest) localStorage.setItem("vrb-useen", newest); } catch (e) {}
   return h;
 }
 document.addEventListener("change", function (e) {
@@ -728,7 +751,7 @@ function render() {
   if (r.indexOf("d-") === 0 && (x = distById(r.slice(2)))) h = vDistrict(x);
   else if (r.indexOf("r-") === 0 && (x = regById(r.slice(2)))) h = vRegion(x);
   else if (r.indexOf("lr-") === 0 && (x = regById(r.slice(3)))) h = vLRegion(x);
-  else if (r === "upper") h = vUpper(); else if (r === "compare") h = vCompare(); else if (r === "lregions") h = vLRegions(); else if (r === "ubooths") h = vUBooths();
+  else if (r === "upper") h = vUpper(); else if (r === "ulatest") h = vULatest(); else if (r === "compare") h = vCompare(); else if (r === "lregions") h = vLRegions(); else if (r === "ubooths") h = vUBooths();
   else if (r === "latest") h = vLatest(); else if (r === "regions") h = vRegions(); else if (r === "districts") h = vDistricts(); else if (r === "booths") h = vBooths(); else if (r === "method") h = vMethod(); else h = vState();
   var act = document.activeElement, aid = act && act.id, pos = aid && act.selectionStart;
   app.innerHTML = h;
