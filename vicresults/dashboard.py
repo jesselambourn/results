@@ -75,8 +75,17 @@ def _votes(x) -> int:
     return int((x or {}).get("votes") or 0)
 
 
+# 2026 splits early votes into evcEarly (early voting centres) and mobileVotingEarly; 2022 reported
+# them together as "early". Fold them back together so the two years line up.
+EARLY_PARTS = ("evcEarly", "mobileVotingEarly")
+
+
 def _vbt(x) -> dict:
-    return {k: int(v or 0) for k, v in ((x or {}).get("votesByType") or {}).items()}
+    out: dict[str, int] = {}
+    for k, v in ((x or {}).get("votesByType") or {}).items():
+        k = "early" if k in EARLY_PARTS else k
+        out[k] = out.get(k, 0) + int(v or 0)
+    return out
 
 
 def _lh(data):

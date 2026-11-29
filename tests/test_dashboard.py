@@ -114,3 +114,8 @@ def test_extras_coords_alias_targets(tmp_path):
     assert by["Primary School"]["xy"] == [-37.7, 145.3]  # not in yet: from the venue file
     assert by["New Estate"]["bf"] == 600  # renamed booth now compared with its 2022 self
     assert m["meta"]["targets"] == {"districts": ["alpha"], "regions": ["north"]}
+
+
+def test_early_vote_types_merge():
+    from vicresults.dashboard import _vbt
+    assert _vbt({"votesByType": {"evcEarly": 10, "mobileVotingEarly": 2, "early": 0, "postal": 5}}) == {"early": 12, "postal": 5}
