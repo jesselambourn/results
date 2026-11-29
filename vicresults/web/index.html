@@ -50,6 +50,8 @@ a.lnk:hover { text-decoration-color: var(--accent) }
 .head .sub { color: var(--muted) }
 main { display: flex; flex-direction: column; gap: 22px; padding-block: 4px 48px }
 section { display: flex; flex-direction: column; gap: 10px; min-width: 0 }
+.bfs { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center }
+.bfs select { min-width: 0; max-width: 100% }
 .sec-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between }
 .note { color: var(--muted); font-size: 12px; max-width: 75ch }
 .dials { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px }
@@ -298,10 +300,19 @@ function districtTable(id, ds) {
     { h: esc(pshort(ST.focus)) + " swing", tip: swLabel(), v: function (d) { return swOf(dFocus(d)); }, r: function (d) { return swcell(swOf(dFocus(d)), ST.focus, R); } }
   ], ds, { sort: 0, dir: 1, text: function (d) { var r = regById(d.region); return d.name + " " + (r ? r.name : "") + " " + (d.lead ? pname(d.lead) : ""); } });
 }
-function boothRows(ds) {
+var BTYPES = [["", "All booth types"], ["day", "Election day booths"], ["early", "Early voting centres"], ["mobile", "Mobile teams"]];
+var BSTATS = [["", "Reported or not"], ["in", "Reported"], ["out", "Not in yet"]];
+function btype(b) { return b.c === "e" ? "early" : b.c === "m" ? "mobile" : "day"; }
+function bkeep(b, noStatus) { return (!ST.btype || btype(b) === ST.btype) && (noStatus || !ST.bstat || (ST.bstat === "in" ? !b.w : !!b.w)); }
+function boothFilters(noStatus) {
+  function sel(key, opts) { return '<select data-bf="' + key + '" aria-label="' + esc(opts[0][1]) + '">' + opts.map(function (o) { return '<option value="' + o[0] + '"' + ((ST[key] || "") === o[0] ? " selected" : "") + ">" + esc(o[1]) + "</option>"; }).join("") + "</select>"; }
+  return '<span class="bfs">' + sel("btype", BTYPES) + (noStatus ? "" : sel("bstat", BSTATS)) + "</span>";
+}
+function boothRows(ds, noStatus) {
   var out = []; ds.forEach(function (d) {
     var fi = -1, best = -1; d.cands.forEach(function (c, i) { if (aggKey(c.k) === ST.focus && c.v > best) { best = c.v; fi = i; } });
     d.booths.forEach(function (b) {
+      if (!bkeep(b, noStatus)) return;
       var li = 0; b.v.forEach(function (v, i) { if (v > b.v[li]) li = i; });
       var p = fi >= 0 && b.f ? pct(b.v[fi], b.f) : null, bp = fi >= 0 && b.bv && !d.cands[fi].new ? pct(b.bv[fi], b.bf) : null;
       out.push({ d: d, b: b, p: p, bp: bp, sw: p != null && bp != null ? p - bp : null, lk: b.f ? d.cands[li].k : null, lp: b.f ? pct(b.v[li], b.f) : null, fi: fi });
@@ -415,11 +426,11 @@ function hm(t) { var m = /T(\d\d):(\d\d)/.exec(t || ""); return m ? (+m[1] % 12 
 function vLatest() {
   var T = (M.meta && M.meta.targets) || {}, tset = {}; (T.districts || []).forEach(function (id) { tset[id] = 1; });
   (T.regions || []).forEach(function (id) { var r = regById(id); if (r) r.districts.forEach(function (d) { tset[d] = tset[d] || 2; }); });
-  var items = boothRows(areaDistricts()).filter(function (r) { return r.b.f && r.b.t && (!ST.feedTargets || tset[r.d.id]); });
+  var items = boothRows(areaDistricts(), true).filter(function (r) { return r.b.f && r.b.t && (!ST.feedTargets || tset[r.d.id]); });
   items.sort(function (a, b) { return a.b.t < b.b.t ? 1 : a.b.t > b.b.t ? -1 : 0; });
   var total = items.length, newest = items.length ? items[0].b.t : null, R = swingRange(items.slice(0, ST.feedLimit).map(function (r) { return r.sw; }));
   var h = tabs("latest") + '<div class="head"><h2>Latest booths</h2><span class="sub">' + areaNote() + n0(total) + " booths reported" + (newest ? ", newest at " + hm(newest) : "") + "</span></div>";
-  h += '<div class="feedctl"><label class="ctl"><input type="checkbox" id="feed-tg"' + (ST.feedTargets ? " checked" : "") + "> Target districts and target-region districts only</label>" + '<span class="note">Newest first, by the time the VEC updated each booth. Swings compare each booth with the same booth in 2022. “New” marks booths that arrived since you last opened this tab.</span></div><div class="feed">';
+  h += '<div class="feedctl"><label class="ctl"><input type="checkbox" id="feed-tg"' + (ST.feedTargets ? " checked" : "") + "> Target districts and target-region districts only</label>" + boothFilters(true) + '<span class="note">Newest first, by the time the VEC updated each booth. Swings compare each booth with the same booth in 2022. “New” marks booths that arrived since you last opened this tab.</span></div><div class="feed">';
   items.slice(0, ST.feedLimit).forEach(function (r) {
     var d = r.d, b = r.b, order = b.v.map(function (v, i) { return i; }).sort(function (x, y) { return b.v[y] - b.v[x]; }).slice(0, 4);
     var cs = order.map(function (i) { var c = d.cands[i], p = pct(b.v[i], b.f), q = b.bv ? pct(b.bv[i], b.bf) : null; return chip(c.k, pshort(c.k) + " " + p1(p) + "%") + (q != null && !c.new ? ' <span class="dim">' + sg(p - q) + "</span>" : ""); });
@@ -435,7 +446,10 @@ function vLatest() {
   try { if (newest) localStorage.setItem("vrb-seen", newest); } catch (e) {}
   return h;
 }
-document.addEventListener("change", function (e) { if (e.target.id === "feed-tg") { ST.feedTargets = e.target.checked; render(); } });
+document.addEventListener("change", function (e) {
+  if (e.target.id === "feed-tg") { ST.feedTargets = e.target.checked; render(); }
+  var bf = e.target.getAttribute && e.target.getAttribute("data-bf"); if (bf) { ST[bf] = e.target.value; render(); }
+});
 document.addEventListener("click", function (e) { if (e.target.id === "feed-more") { ST.feedLimit += 100; var y = window.scrollY; render(); window.scrollTo(0, y); } });
 
 /* ---------- views ---------- */
@@ -482,16 +496,16 @@ function vDistricts() {
   return tabs("districts") + '<div class="head"><h2>Districts</h2><span class="sub">' + areaNote() + (A ? ds.length + " districts in " + esc(A.name) : "All " + ds.length + " lower house districts") + "</span></div>" + sec("Every district", districtTable("dists", ds), filterBox("dists", "Filter by district, region or party"), "Click a column heading to sort. “Change” marks a district where the party ahead is not the party that won in 2022.");
 }
 function vBooths() {
-  var rows = boothRows(areaDistricts()).filter(function (r) { return !r.b.w; });
-  return tabs("booths") + '<div class="head"><h2>Booths</h2><span class="sub">' + areaNote() + n0(rows.length) + " election day booths reporting, lower house first preferences</span></div>" +
-    sec("Every reporting booth", boothTable("booths", rows, true), filterBox("booths", "Filter by booth or district"), "Booth figures are ordinary votes cast at that booth on election day. Early, postal and absent votes are counted by district, so they appear on the district pages by vote type.");
+  var rows = boothRows(areaDistricts(), true).filter(function (r) { return !r.b.w; });
+  return tabs("booths") + '<div class="head"><h2>Booths</h2><span class="sub">' + areaNote() + n0(rows.length) + " booths reporting, lower house first preferences</span></div>" +
+    sec("Every reporting booth", boothTable("booths", rows, true), boothFilters(true) + filterBox("booths", "Filter by booth or district"), "Election day booths hold the ordinary votes cast there. Early voting centres and mobile teams report as booths too once counted. Their 2022 votes were only reported by district, so they have no 2022 booth to compare with. Postal and absent votes are counted by district and appear on the district pages by vote type.");
 }
 function vRegion(r) {
   var f = ST.focus, u = r.upper, fr = row(u.rows, f) || u.rows[0], ds = r.districts.map(distById).filter(Boolean);
   var h = '<div class="head"><div><h2>' + esc(r.name) + ' Region</h2><div class="crumbs"><a class="lnk" href="#state">Victoria</a> › <a class="lnk" href="#regions">Regions</a> › ' + esc(r.name) + '</div></div><span class="sub">' + n0(u.total) + " upper house votes counted · " + u.positions + " seats" + (u.quota ? " · quota " + n0(u.quota) + " (" + esc(u.quotaSrc) + ")" : "") + "</span></div>";
   h += sec("Upper house", '<div class="dials">' + countDial(u) + (fr ? quotaDial(fr, u.positions) : "") + swingDials(u.rows, 4) + "</div>" + partyTable("r-up", u.rows, u, false, true));
   h += sec("Lower house across the region", '<div class="dials">' + countDial(r.lower, "Lower house counted") + swingDials(r.lower.rows, 4) + "</div>" + partyTable("r-lo", r.lower.rows, r.lower, true), "", "The 11 lower house districts in this region, added together.");
-  h += sec("Booth map", boothMap(boothRows(ds), r.name + " booths") || '<div class="empty">No booth locations yet.</div>', "", "Lower house election day booths in this region's districts. Hover a dot for its numbers.");
+  h += sec("Booth map", boothMap(boothRows(ds), r.name + " booths") || '<div class="empty">No booth locations yet.</div>', boothFilters(), "Lower house election day booths in this region's districts. Hover a dot for its numbers.");
   h += sec("Districts in this region", districtTable("r-d", ds));
   var fi = u.keys.indexOf(f), k = fi >= 0 ? f : (u.rows[0] ? u.rows[0].k : null); if (fi < 0 && k) fi = u.keys.indexOf(k);
   var br = u.booths.map(function (b) { var p = b.f ? pct(b.v[fi], b.f) : null, bp = b.bv ? pct(b.bv[fi], b.bf) : null; return { b: b, p: p, bp: bp, sw: p != null && bp != null ? p - bp : null }; });
@@ -547,7 +561,7 @@ function vDistrict(d) {
   var saved = ST.focus; if (!fc && tk) ST.focus = aggKey(tk);
   var br = boothRows([d]);
   h += sec("Booth map", boothMap(br, d.name + " booths") || '<div class="empty">No booth locations yet.</div>', "", "Hover a dot for its numbers.");
-  h += sec("Booths", swingBars(br.map(function (r) { return { n: r.b.n, sw: r.sw, tip: p1(r.p) + "% now, " + p1(r.bp) + "% in 2022" }; }), ST.focus, "Booth swings") + boothTable("d-b", br, false), "", esc(pname(ST.focus)) + " first preferences at each booth against the same booth in 2022. Booths marked “not in” show their 2022 numbers only.");
+  h += sec("Booths", swingBars(br.map(function (r) { return { n: r.b.n, sw: r.sw, tip: p1(r.p) + "% now, " + p1(r.bp) + "% in 2022" }; }), ST.focus, "Booth swings") + boothTable("d-b", br, false), boothFilters(), esc(pname(ST.focus)) + " first preferences at each booth against the same booth in 2022. Booths marked “not in” show their 2022 numbers only.");
   // every candidate at every booth
   h += sec("All candidates by booth", table("d-ba", [{ h: "Booth", l: 1, cls: "name", v: function (b) { return b.n; }, r: function (b) { return esc(b.n); } }, { h: "Formal", v: function (b) { return b.f; }, r: function (b) { return n0(b.f); } }].concat(d.cands.map(function (c, i) {
     return { h: '<i class="dot" style="background:' + pcol(c.k) + '"></i> ' + esc(pshort(c.k) === "IND" ? surname(c.name) : pshort(c.k)), tip: c.name + " (" + pname(c.k) + "): % of formal votes, with booth swing since 2022 beneath", v: function (b) { return pct(b.v[i], b.f); }, r: function (b) { var p = pct(b.v[i], b.f), q = b.bv ? pct(b.bv[i], b.bf) : null; return '<span class="num">' + p1(p) + '</span><br><span class="dim">' + sg(p != null && q != null && !c.new ? p - q : null) + "</span>"; } };

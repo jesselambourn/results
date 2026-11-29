@@ -183,6 +183,16 @@ def _type_votes(items, keyf, t, getter=lambda x: x):
 
 # ---------------------------------------------------------------- lower house
 
+def _put_cls(row, ppi):
+    """Mark early voting centres ("e") and mobile teams ("m"); election day booths get no mark."""
+    c = (ppi or {}).get("classification") or ""
+    n = row["n"]
+    if c == "MobileVoting" or re.search(r"\bMEVC\b", n):
+        row["c"] = "m"
+    elif c == "EarlyVotingCentre" or re.search(r"\bEVC\b", n):
+        row["c"] = "e"
+
+
 def _tcp(c):
     t = c.get("twoCandidatePreferred") or {}
     cands = t.get("candidate") or []
@@ -245,6 +255,7 @@ def _district(c, bc, L: Labels, expected_booths: list[str], stats: dict, ex: dic
         if f and (p.get("updated") or pfp.get("updated")):
             row["t"] = p.get("updated") or pfp.get("updated")
         put_xy(row, p["pollingPlaceIdentifier"])
+        _put_cls(row, p["pollingPlaceIdentifier"])
         ptc = {x["candidateIdentifier"]["id"]: _votes(x) for x in (p.get("twoCandidatePreferred") or {}).get("candidate") or []}
         if tcp and sum(ptc.get(i, 0) for i in tcp_ids):
             row["tc"] = [ptc.get(i, 0) for i in tcp_ids]
@@ -280,6 +291,7 @@ def _district(c, bc, L: Labels, expected_booths: list[str], stats: dict, ex: dic
             continue
         row = {"n": bname, "f": 0, "v": [0] * len(cands), "w": 1}
         put_xy(row, (expected_xy or {}).get(norm(bname)))
+        _put_cls(row, (expected_xy or {}).get(norm(bname)))
         bp = base_booth(bname)
         if bp is not None:
             bpv = _by_key((bp.get("firstPreferences") or {}).get("candidate") or [], ck)
@@ -599,6 +611,8 @@ def build_model(cur: dict[str, Any], base: dict[str, Any] | None, status: str | 
             if a.get("addressLatitude") is not None and a.get("addressLongitude") is not None:
                 ex.setdefault("expected_xy", {}).setdefault(nm, {})[norm(p["pollingPlaceIdentifier"].get("name"))] = {
                     "latitude": a["addressLatitude"], "longitude": a["addressLongitude"]}
+            ex.setdefault("expected_xy", {}).setdefault(nm, {}).setdefault(norm(p["pollingPlaceIdentifier"].get("name")), {})[
+                "classification"] = p["pollingPlaceIdentifier"].get("classification")
 
     regions, rparts, src2id = [], {}, {}
     unmatched_regions, unmatched_districts = [], []
