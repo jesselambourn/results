@@ -42,6 +42,13 @@ label.ctl { display: flex; gap: 6px; align-items: center; color: var(--muted); f
 nav.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 16px }
 nav.tabs a { padding: 8px 12px; color: var(--muted); text-decoration: none; font-weight: 600; border-bottom: 3px solid transparent; margin-bottom: -1px }
 nav.tabs a.on { color: var(--ink); border-bottom-color: var(--accent) }
+nav.house { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 6px }
+nav.house a { flex: 1 1 12em; min-width: 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); text-decoration: none; display: flex; flex-direction: column; gap: 2px }
+nav.house a b { font-family: var(--display); font-stretch: 85%; font-size: 18px; text-transform: uppercase; letter-spacing: .03em }
+nav.house a span { font-size: 12px }
+nav.house a.on { color: var(--ink); border-color: var(--accent); box-shadow: inset 0 -3px 0 var(--accent) }
+nav.house a.meth { flex: 0 1 auto; justify-content: center }
+.housetag { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-right: 8px; vertical-align: middle }
 a { color: inherit }
 a.lnk { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px }
 a.lnk:hover { text-decoration-color: var(--accent) }
@@ -348,9 +355,20 @@ function swingBars(items, k, title) {
   return '<div class="chart">' + s + "</svg></div>";
 }
 function sec(title, body, extra, note) { return '<section><div class="sec-head"><h3>' + title + "</h3>" + (extra || "") + "</div>" + (note ? '<div class="note">' + note + "</div>" : "") + body + "</section>"; }
+var LO_TABS = [["state", "Overview"], ["latest", "Latest booths"], ["districts", "Districts"], ["lregions", "By region"], ["booths", "Booths"]];
+var UP_TABS = [["upper", "Overview"], ["regions", "Regions"], ["ubooths", "Booths"]];
+function houseOf(cur) { return cur === "method" ? "" : UP_TABS.some(function (t) { return t[0] === cur; }) ? "up" : "lo"; }
 function tabs(cur) {
-  return '<nav class="tabs">' + [["state", "Overview"], ["latest", "Latest booths"], ["regions", "Regions"], ["districts", "Districts"], ["booths", "Booths"], ["method", "Baseline and method"]].map(function (t) { return '<a href="#' + t[0] + '"' + (t[0] === cur ? ' class="on" aria-current="page"' : "") + ">" + t[1] + "</a>"; }).join("") + "</nav>";
+  var hs = houseOf(cur), lo = M.state.lower, up = M.state.upper;
+  function big(href, title, sub, on, cls) { return '<a href="#' + href + '" class="' + (cls || "") + (on ? " on" : "") + '"' + (on ? ' aria-current="true"' : "") + "><b>" + title + "</b>" + (sub ? "<span>" + sub + "</span>" : "") + "</a>"; }
+  var h = '<nav class="house" aria-label="House">' +
+    big("state", "Lower house", "Legislative Assembly · " + M.districts.length + " districts · " + p1(pct(lo.total, lo.enrol)) + "% counted", hs === "lo") +
+    big("upper", "Upper house", "Legislative Council · " + M.regions.length + " regions · " + p1(pct(up.total, up.enrol)) + "% counted", hs === "up") +
+    big("method", "Method", "", hs === "", "meth") + "</nav>";
+  if (hs) h += '<nav class="tabs" aria-label="' + (hs === "up" ? "Upper" : "Lower") + ' house pages">' + (hs === "up" ? UP_TABS : LO_TABS).map(function (t) { return '<a href="#' + t[0] + '"' + (t[0] === cur ? ' class="on" aria-current="page"' : "") + ">" + t[1] + "</a>"; }).join("") + "</nav>";
+  return h;
 }
+function htag(hs) { return '<span class="housetag">' + (hs === "up" ? "Upper house" : "Lower house") + "</span>"; }
 function mainParties(rows, n) { var out = [], seen = {}; if (row(rows, ST.focus)) { out.push(ST.focus); seen[ST.focus] = 1; } rows.forEach(function (r) { if (out.length < n && !seen[r.k] && r.v) { out.push(r.k); seen[r.k] = 1; } }); return out; }
 function swingDials(rows, n, sub) { var ks = mainParties(rows, n), R = swingRange(ks.map(function (k) { return swOf(row(rows, k)); })); return ks.map(function (k) { var r = row(rows, k); return swingDial(k, swOf(r), R, chip(k, pname(k) + " " + p1(r.p) + "%"), sub); }).join(""); }
 
@@ -364,9 +382,9 @@ function shareDial(cur, base, k, title, sub) {
     value: cur == null ? "–" : p1(cur) + "%", unit: pshort(k) + " first preferences"
   }), sub);
 }
-function targetsSection() {
+function targetsSection(hs) {
   var T = (M.meta && M.meta.targets) || {}, f = ST.focus, cards = [];
-  (T.districts || []).forEach(function (id) {
+  if (hs !== "up") (T.districts || []).forEach(function (id) {
     var d = distById(id); if (!d) return;
     var c = dFocus(d), cur = c && d.formal ? c.p : null, sub = [];
     if (cur != null) sub.push(sg(swOf(c)) + " swing");
@@ -375,7 +393,7 @@ function targetsSection() {
     else if (d.lead) sub.push(esc(pshort(d.lead)) + " ahead");
     cards.push(shareDial(cur, c ? c.bp : null, c ? c.k : f, '<a class="lnk" href="#d-' + d.id + '">' + esc(d.name) + "</a>", sub.join(" · ") + " · dashes: 2022"));
   });
-  (T.regions || []).forEach(function (id) {
+  if (hs !== "lo") (T.regions || []).forEach(function (id) {
     var r = regById(id); if (!r) return;
     var x = row(r.upper.rows, f), q = x ? x.q : null, max = Math.max(2, Math.ceil((q || 0) + 0.25)), ticks = [];
     for (var i = 0; i <= max * 2; i++) ticks.push({ t: i / (max * 2), label: i % 2 ? null : String(i / 2) });
@@ -385,7 +403,7 @@ function targetsSection() {
     }), (x && r.upper.formal ? sg(swOf(x)) + " swing · " : "") + p1(pct(r.upper.total, r.upper.enrol)) + "% counted · dashes: one quota"));
   });
   if (!cards.length) return "";
-  return sec("Targets", '<div class="targets">' + cards.join("") + "</div>", "", esc(pname(f)) + " first preferences in each target district, and upper house quotas in each target region.");
+  return sec("Targets", '<div class="targets">' + cards.join("") + "</div>", "", hs === "up" ? esc(pname(f)) + " upper house quotas in each target region." : esc(pname(f)) + " lower house first preferences in each target district.");
 }
 
 /* ---------- booth map ---------- */
@@ -431,7 +449,7 @@ function vLatest() {
   var items = boothRows(areaDistricts(), true).filter(function (r) { return r.b.f && r.b.t && (!ST.feedTargets || tset[r.d.id]); });
   items.sort(function (a, b) { return a.b.t < b.b.t ? 1 : a.b.t > b.b.t ? -1 : 0; });
   var total = items.length, newest = items.length ? items[0].b.t : null, R = swingRange(items.slice(0, ST.feedLimit).map(function (r) { return r.sw; }));
-  var h = tabs("latest") + '<div class="head"><h2>Latest booths</h2><span class="sub">' + areaNote() + n0(total) + " booths reported" + (newest ? ", newest at " + hm(newest) : "") + "</span></div>";
+  var h = tabs("latest") + '<div class="head"><h2>' + htag("lo") + 'Latest booths</h2><span class="sub">' + areaNote() + n0(total) + " booths reported" + (newest ? ", newest at " + hm(newest) : "") + "</span></div>";
   h += '<div class="feedctl"><label class="ctl"><input type="checkbox" id="feed-tg"' + (ST.feedTargets ? " checked" : "") + "> Target districts and target-region districts only</label>" + boothFilters(true) + '<span class="note">Newest first, by the time the VEC updated each booth. Swings compare each booth with the same booth in 2022. “New” marks booths that arrived since you last opened this tab.</span></div><div class="feed">';
   items.slice(0, ST.feedLimit).forEach(function (r) {
     var d = r.d, b = r.b, order = b.v.map(function (v, i) { return i; }).sort(function (x, y) { return b.v[y] - b.v[x]; }).slice(0, 4);
@@ -462,55 +480,85 @@ function areaDistricts() { return M.districts.filter(inArea); }
 function areaNote() { var a = curArea(); return a ? '<span class="pill">' + esc(a.name) + "</span> " : ""; }
 
 function vState() {
-  var A = curArea(), lo = A ? A.lower : M.state.lower, up = M.state.upper, f = ST.focus, ds = areaDistricts();
-  var h = tabs("state") + '<div class="head"><h2>' + (A ? esc(A.name) : "Victoria") + '</h2><span class="sub">' + (A ? esc(ds.map(function (d) { return d.name; }).join(", ")) + " · " : "") + n0(lo.total) + " lower house votes counted · " + lo.seatsIn + " of " + lo.n + " districts reporting</span></div>";
-  h += targetsSection();
+  var A = curArea(), lo = A ? A.lower : M.state.lower, f = ST.focus, ds = areaDistricts();
+  var h = tabs("state") + '<div class="head"><h2>' + htag("lo") + (A ? esc(A.name) : "Victoria") + '</h2><span class="sub">' + (A ? esc(ds.map(function (d) { return d.name; }).join(", ")) + " · " : "") + n0(lo.total) + " lower house votes counted · " + lo.seatsIn + " of " + lo.n + " districts reporting</span></div>";
+  h += targetsSection("lo");
   h += sec("Lower house", '<div class="dials">' + countDial(lo) + swingDials(lo.rows, 5) + "</div>", "", "Dials show the first preference swing since 2022, in percentage points. " + (ST.mode === "sw" ? "Like-for-like: only booths and vote types counted so far, against the same ones in 2022." : "Current share minus the final 2022 share. Early in the count this mostly reflects which booths are in."));
   h += sec("Lower house first preferences", partyTable("s-lo", lo.rows, lo, true));
-  var swb = sec(esc(pname(f)) + " by district", swingBars(ds.map(function (d) { var c = dFocus(d); return { n: d.name, sw: d.formal ? swOf(c) : null, tip: c ? p1(c.p) + "% now" : "" }; }), f, "Swing by district") || '<div class="empty">No district has a ' + esc(pname(f)) + " swing to show yet.</div>", "", "First preference swing in each district where " + esc(pname(f)) + " is standing and votes are in (" + swLabel() + ").");
-  if (A) return h + swb + '<div class="note">The upper house is counted by region, so it isn\'t split by area. Pick "All Victoria" or open a region page to see it.</div>';
-  h += swb + sec("Upper house", '<div class="dials">' + countDial(up, "Upper house counted") + swingDials(up.rows, 5) + "</div>" + partyTable("s-up", up.rows, up));
+  h += sec(esc(pname(f)) + " by district", swingBars(ds.map(function (d) { var c = dFocus(d); return { n: d.name, sw: d.formal ? swOf(c) : null, tip: c ? p1(c.p) + "% now" : "" }; }), f, "Swing by district") || '<div class="empty">No district has a ' + esc(pname(f)) + " swing to show yet.</div>", "", "Lower house first preference swing in each district where " + esc(pname(f)) + " is standing and votes are in (" + swLabel() + ").");
   return h;
 }
-function regionTable(id) {
+function upAreaNote() { var a = curArea(); return a ? '<div class="note">The area filter (' + esc(a.name) + ') only applies to the lower house. The upper house is counted by region, so these pages show all of Victoria.</div>' : ""; }
+function vUpper() {
+  var up = M.state.upper, f = ST.focus;
+  var h = tabs("upper") + '<div class="head"><h2>' + htag("up") + 'Victoria</h2><span class="sub">' + n0(up.total) + " upper house votes counted · " + M.regions.length + " regions</span></div>" + upAreaNote();
+  h += targetsSection("up");
+  h += sec("Upper house", '<div class="dials">' + countDial(up, "Upper house counted") + swingDials(up.rows, 5) + "</div>", "", "Dials show the first preference swing since 2022 across all regions, in percentage points (" + swLabel() + ").");
+  h += sec("Upper house first preferences", partyTable("s-up", up.rows, up));
+  h += sec(esc(pname(f)) + " swing by region", swingBars(M.regions.map(function (r) { var x = row(r.upper.rows, f); return { n: r.name, sw: r.upper.formal ? swOf(x) : null, tip: x ? p1(x.p) + "% now" : "" }; }), f, "Upper house swing by region") || '<div class="empty">No upper house swing to show yet.</div>');
+  h += sec("All regions", regionTable("s-regs", "up"));
+  return h;
+}
+function regionTable(id, hs) {
   var f = ST.focus;
+  if (hs === "lo") return table(id, [
+    { h: "Region", l: 1, cls: "name", v: function (r) { return r.name; }, r: function (r) { return '<a class="lnk" href="#lr-' + r.id + '">' + esc(r.name) + "</a>"; } },
+    { h: "Counted", v: function (r) { return pct(r.lower.total, r.lower.enrol); }, r: function (r) { return p1(pct(r.lower.total, r.lower.enrol)) + "%"; } },
+    { h: "Booths", v: function (r) { return r.lower.exp ? r.lower.in / r.lower.exp : null; }, r: function (r) { return (r.lower.in || 0) + "/" + (r.lower.exp || "–"); } },
+    { h: esc(pshort(f)) + " votes", v: function (r) { var x = row(r.lower.rows, f); return x ? x.v : null; }, r: function (r) { var x = row(r.lower.rows, f); return x ? n0(x.v) : "–"; } },
+    { h: esc(pshort(f)) + " %", tip: "Share of all lower house votes in the region's districts", v: function (r) { var x = row(r.lower.rows, f); return x ? x.p : null; }, r: function (r) { var x = row(r.lower.rows, f); return '<span class="num">' + p1(x ? x.p : null) + "</span>"; } },
+    { h: "2022 %", v: function (r) { var x = row(r.lower.rows, f); return x ? x.bp : null; }, r: function (r) { var x = row(r.lower.rows, f); return '<span class="dim">' + p1(x ? x.bp : null) + "</span>"; } },
+    { h: "Swing", tip: swLabel(), v: function (r) { return swOf(row(r.lower.rows, f)); }, r: function (r) { return swcell(swOf(row(r.lower.rows, f)), f, 5); } },
+    { h: "Top party", l: 1, v: function (r) { var x = r.lower.rows[0]; return x && x.v ? pname(x.k) : null; }, r: function (r) { var x = r.lower.rows[0]; return x && x.v ? chip(x.k, pshort(x.k) + " " + p1(x.p)) : '<span class="dim">–</span>'; } }
+  ], M.regions, { sort: 0, dir: 1 });
   return table(id, [
     { h: "Region", l: 1, cls: "name", v: function (r) { return r.name; }, r: function (r) { return '<a class="lnk" href="#r-' + r.id + '">' + esc(r.name) + "</a>"; } },
     { h: "Counted", v: function (r) { return pct(r.upper.total, r.upper.enrol); }, r: function (r) { return p1(pct(r.upper.total, r.upper.enrol)) + "%"; } },
     { h: "Booths", v: function (r) { return r.upper.exp ? r.upper.in / r.upper.exp : null; }, r: function (r) { return (r.upper.in || 0) + "/" + (r.upper.exp || "–"); } },
-    { h: "Upper " + esc(pshort(f)) + " votes", v: function (r) { var x = row(r.upper.rows, f); return x ? x.v : null; }, r: function (r) { var x = row(r.upper.rows, f); return x ? n0(x.v) : "–"; } },
-    { h: "Upper " + esc(pshort(f)) + " %", v: function (r) { var x = row(r.upper.rows, f); return x ? x.p : null; }, r: function (r) { var x = row(r.upper.rows, f); return '<span class="num">' + p1(x ? x.p : null) + "</span>"; } },
+    { h: esc(pshort(f)) + " votes", v: function (r) { var x = row(r.upper.rows, f); return x ? x.v : null; }, r: function (r) { var x = row(r.upper.rows, f); return x ? n0(x.v) : "–"; } },
+    { h: esc(pshort(f)) + " %", v: function (r) { var x = row(r.upper.rows, f); return x ? x.p : null; }, r: function (r) { var x = row(r.upper.rows, f); return '<span class="num">' + p1(x ? x.p : null) + "</span>"; } },
     { h: "2022 %", v: function (r) { var x = row(r.upper.rows, f); return x ? x.bp : null; }, r: function (r) { var x = row(r.upper.rows, f); return '<span class="dim">' + p1(x ? x.bp : null) + "</span>"; } },
-    { h: "Upper swing", tip: swLabel(), v: function (r) { return swOf(row(r.upper.rows, f)); }, r: function (r) { return swcell(swOf(row(r.upper.rows, f)), f, 5); } },
+    { h: "Swing", tip: swLabel(), v: function (r) { return swOf(row(r.upper.rows, f)); }, r: function (r) { return swcell(swOf(row(r.upper.rows, f)), f, 5); } },
     { h: "Quotas", v: function (r) { var x = row(r.upper.rows, f); return x ? x.q : null; }, r: function (r) { var x = row(r.upper.rows, f); return x && x.q != null ? '<span class="num">' + x.q.toFixed(2) + "</span>" : "–"; } },
-    { h: "Lower " + esc(pshort(f)) + " votes", v: function (r) { var x = row(r.lower.rows, f); return x ? x.v : null; }, r: function (r) { var x = row(r.lower.rows, f); return x ? n0(x.v) : "–"; } },
-    { h: "Lower " + esc(pshort(f)) + " %", tip: "Share of all lower house votes in the region's 11 districts", v: function (r) { var x = row(r.lower.rows, f); return x ? x.p : null; }, r: function (r) { var x = row(r.lower.rows, f); return '<span class="num">' + p1(x ? x.p : null) + "</span>"; } },
-    { h: "Lower swing", tip: swLabel(), v: function (r) { return swOf(row(r.lower.rows, f)); }, r: function (r) { return swcell(swOf(row(r.lower.rows, f)), f, 5); } },
     { h: "Top group", l: 1, v: function (r) { var x = r.upper.rows[0]; return x && x.v ? pname(x.k) : null; }, r: function (r) { var x = r.upper.rows[0]; return x && x.v ? chip(x.k, pshort(x.k) + " " + p1(x.p)) : '<span class="dim">–</span>'; } }
   ], M.regions, { sort: 0, dir: 1 });
 }
 function vRegions() {
-  var f = ST.focus;
-  return tabs("regions") + '<div class="head"><h2>Regions</h2><span class="sub">Upper house contests, and the lower house vote added up across each region\'s districts</span></div>' +
-    sec("All regions", regionTable("regs")) +
-    sec(esc(pname(f)) + " upper house swing by region", swingBars(M.regions.map(function (r) { var x = row(r.upper.rows, f); return { n: r.name, sw: r.upper.formal ? swOf(x) : null, tip: x ? p1(x.p) + "% now" : "" }; }), f, "Upper house swing by region") || '<div class="empty">No upper house swing to show yet.</div>');
+  return tabs("regions") + '<div class="head"><h2>' + htag("up") + 'Regions</h2><span class="sub">The eight upper house regions, five seats each</span></div>' + upAreaNote() +
+    sec("All regions", regionTable("regs", "up"), "", "Upper house first preferences and quotas for " + esc(pname(ST.focus)) + ". Click a region for its booths.");
+}
+function vLRegions() {
+  return tabs("lregions") + '<div class="head"><h2>' + htag("lo") + 'By region</h2><span class="sub">Lower house votes added up across the districts in each upper house region</span></div>' +
+    sec("All regions", regionTable("lregs", "lo"), "", "Lower house first preferences for " + esc(pname(ST.focus)) + ", summed over each region's districts. For upper house results, use the Upper house tab.");
+}
+function vUBooths() {
+  var f = ST.focus, rows = [];
+  M.regions.forEach(function (r) { var u = r.upper, fi = u.keys.indexOf(f); u.booths.forEach(function (b) { if (!b.f) return; var v = fi >= 0 ? b.v[fi] : null, p = fi >= 0 ? pct(v, b.f) : null, bp = fi >= 0 && b.bv ? pct(b.bv[fi], b.bf) : null; rows.push({ b: b, r: r, v: v, p: p, bp: bp, sw: p != null && bp != null ? p - bp : null }); }); });
+  var R = swingRange(rows.map(function (x) { return x.sw; }));
+  return tabs("ubooths") + '<div class="head"><h2>' + htag("up") + 'Booths</h2><span class="sub">' + n0(rows.length) + " booths reporting, upper house first preferences</span></div>" + upAreaNote() +
+    sec("Every reporting booth", table("ubooths", [
+      { h: "Booth", l: 1, cls: "name", v: function (x) { return x.b.n; }, r: function (x) { return esc(x.b.n) + (!x.b.bv ? '<span class="tag">no 2022 match</span>' : ""); } },
+      { h: "Region", l: 1, v: function (x) { return x.r.name; }, r: function (x) { return '<a class="lnk dim" href="#r-' + x.r.id + '">' + esc(x.r.name) + "</a>"; } },
+      { h: "Formal", v: function (x) { return x.b.f; }, r: function (x) { return n0(x.b.f); } },
+      { h: esc(pshort(f)) + " votes", v: function (x) { return x.v; }, r: function (x) { return n0(x.v); } },
+      { h: esc(pshort(f)) + " %", v: function (x) { return x.p; }, r: function (x) { return '<span class="num">' + p1(x.p) + "</span>"; } },
+      { h: "2022 %", v: function (x) { return x.bp; }, r: function (x) { return '<span class="dim">' + p1(x.bp) + "</span>"; } },
+      { h: "Swing", v: function (x) { return x.sw; }, r: function (x) { return swcell(x.sw, f, R); } }
+    ], rows, { sort: 3, limit: 500, text: function (x) { return x.b.n + " " + x.r.name; } }), filterBox("ubooths", "Filter by booth or region"), "Upper house first preferences for " + esc(pname(f)) + " at each booth, against the same booth in 2022. A booth that serves several districts is one row here, because the upper house is counted by region.");
 }
 function vDistricts() {
   var ds = areaDistricts(), A = curArea();
-  return tabs("districts") + '<div class="head"><h2>Districts</h2><span class="sub">' + areaNote() + (A ? ds.length + " districts in " + esc(A.name) : "All " + ds.length + " lower house districts") + "</span></div>" + sec("Every district", districtTable("dists", ds), filterBox("dists", "Filter by district, region or party"), "Click a column heading to sort. “Change” marks a district where the party ahead is not the party that won in 2022.");
+  return tabs("districts") + '<div class="head"><h2>' + htag("lo") + 'Districts</h2><span class="sub">' + areaNote() + (A ? ds.length + " districts in " + esc(A.name) : "All " + ds.length + " lower house districts") + "</span></div>" + sec("Every district", districtTable("dists", ds), filterBox("dists", "Filter by district, region or party"), "Click a column heading to sort. “Change” marks a district where the party ahead is not the party that won in 2022.");
 }
 function vBooths() {
   var rows = boothRows(areaDistricts(), true).filter(function (r) { return !r.b.w; });
-  return tabs("booths") + '<div class="head"><h2>Booths</h2><span class="sub">' + areaNote() + n0(rows.length) + " booths reporting, lower house first preferences</span></div>" +
+  return tabs("booths") + '<div class="head"><h2>' + htag("lo") + 'Booths</h2><span class="sub">' + areaNote() + n0(rows.length) + " booths reporting, lower house first preferences</span></div>" +
     sec("Every reporting booth", boothTable("booths", rows, true), boothFilters(true) + filterBox("booths", "Filter by booth or district"), "Election day booths hold the ordinary votes cast there. Early voting centres and mobile teams report as booths too once counted. Their 2022 votes were only reported by district, so they have no 2022 booth to compare with. Postal and absent votes are counted by district and appear on the district pages by vote type.");
 }
 function vRegion(r) {
   var f = ST.focus, u = r.upper, fr = row(u.rows, f) || u.rows[0], ds = r.districts.map(distById).filter(Boolean);
-  var h = '<div class="head"><div><h2>' + esc(r.name) + ' Region</h2><div class="crumbs"><a class="lnk" href="#state">Victoria</a> › <a class="lnk" href="#regions">Regions</a> › ' + esc(r.name) + '</div></div><span class="sub">' + n0(u.total) + " upper house votes counted · " + u.positions + " seats" + (u.quota ? " · quota " + n0(u.quota) + " (" + esc(u.quotaSrc) + ")" : "") + "</span></div>";
+  var h = tabs("regions") + '<div class="head"><div><h2>' + htag("up") + esc(r.name) + ' Region</h2><div class="crumbs"><a class="lnk" href="#upper">Upper house</a> › <a class="lnk" href="#regions">Regions</a> › ' + esc(r.name) + ' · <a class="lnk" href="#lr-' + r.id + '">Lower house in this region</a></div></div><span class="sub">' + n0(u.total) + " upper house votes counted · " + u.positions + " seats" + (u.quota ? " · quota " + n0(u.quota) + " (" + esc(u.quotaSrc) + ")" : "") + "</span></div>";
   h += sec("Upper house", '<div class="dials">' + countDial(u) + (fr ? quotaDial(fr, u.positions) : "") + swingDials(u.rows, 4) + "</div>" + partyTable("r-up", u.rows, u, false, true));
-  h += sec("Lower house across the region", '<div class="dials">' + countDial(r.lower, "Lower house counted") + swingDials(r.lower.rows, 4) + "</div>" + partyTable("r-lo", r.lower.rows, r.lower, true), "", "The 11 lower house districts in this region, added together.");
-  h += sec("Booth map", boothMap(boothRows(ds), r.name + " booths") || '<div class="empty">No booth locations yet.</div>', boothFilters(), "Lower house election day booths in this region's districts. Hover a dot for its numbers.");
-  h += sec("Districts in this region", districtTable("r-d", ds));
   var fi = u.keys.indexOf(f), k = fi >= 0 ? f : (u.rows[0] ? u.rows[0].k : null); if (fi < 0 && k) fi = u.keys.indexOf(k);
   var br = u.booths.map(function (b) { var p = b.f ? pct(b.v[fi], b.f) : null, bp = b.bv ? pct(b.bv[fi], b.bf) : null; return { b: b, p: p, bp: bp, sw: p != null && bp != null ? p - bp : null }; });
   var R = swingRange(br.map(function (x) { return x.sw; }));
@@ -525,10 +573,18 @@ function vRegion(r) {
   ], br, { sort: 4, limit: 400, text: function (x) { return x.b.n; } }), filterBox("r-b", "Filter booths"), "Upper house first preferences for " + esc(pname(k)) + " at each booth, against the same booth in 2022.");
   return h;
 }
+function vLRegion(r) {
+  var ds = r.districts.map(distById).filter(Boolean);
+  var h = tabs("lregions") + '<div class="head"><div><h2>' + htag("lo") + esc(r.name) + ' Region</h2><div class="crumbs"><a class="lnk" href="#state">Lower house</a> › <a class="lnk" href="#lregions">By region</a> › ' + esc(r.name) + ' · <a class="lnk" href="#r-' + r.id + '">Upper house in this region</a></div></div><span class="sub">' + n0(r.lower.total) + " lower house votes counted in " + ds.length + " districts</span></div>";
+  h += sec("Lower house across the region", '<div class="dials">' + countDial(r.lower, "Lower house counted") + swingDials(r.lower.rows, 4) + "</div>" + partyTable("lr-lo", r.lower.rows, r.lower, true), "", "The lower house districts in this region, added together.");
+  h += sec("Booth map", boothMap(boothRows(ds), r.name + " booths") || '<div class="empty">No booth locations yet.</div>', boothFilters(), "Lower house election day booths in this region's districts. Hover a dot for its numbers.");
+  h += sec("Districts in this region", districtTable("lr-d", ds));
+  return h;
+}
 function vDistrict(d) {
   var reg = regById(d.region), fc = dFocus(d), f = fc ? fc.k : null, max = 0;
   d.cands.forEach(function (c) { max = Math.max(max, c.p || 0, c.bp || 0); });
-  var h = '<div class="head"><div><h2>' + esc(d.name) + '</h2><div class="crumbs"><a class="lnk" href="#state">Victoria</a> › ' + (reg ? '<a class="lnk" href="#r-' + reg.id + '">' + esc(reg.name) + "</a> › " : "") + '<a class="lnk" href="#districts">Districts</a> › ' + esc(d.name) + '</div></div><span class="sub">' + n0(d.total) + " of " + n0(d.enrol) + " enrolled counted" + (d.declared ? ' · <span class="pill">Declared</span>' : "") + (d.hasBase ? "" : ' · <span class="pill warn">No 2022 result to compare</span>') + "</span></div>";
+  var h = tabs("districts") + '<div class="head"><div><h2>' + htag("lo") + esc(d.name) + '</h2><div class="crumbs"><a class="lnk" href="#state">Lower house</a> › <a class="lnk" href="#districts">Districts</a> › ' + esc(d.name) + (reg ? ' · in <a class="lnk" href="#lr-' + reg.id + '">' + esc(reg.name) + '</a> (<a class="lnk" href="#r-' + reg.id + '">upper house</a>)' : "") + '</div></div><span class="sub">' + n0(d.total) + " of " + n0(d.enrol) + " enrolled counted" + (d.declared ? ' · <span class="pill">Declared</span>' : "") + (d.hasBase ? "" : ' · <span class="pill warn">No 2022 result to compare</span>') + "</span></div>";
   var top = d.cands.slice().sort(function (a, b) { return b.v - a.v; }), show = [];
   if (fc) show.push(fc); top.forEach(function (c) { if (show.length < 5 && show.indexOf(c) < 0 && d.formal) show.push(c); });
   var R = swingRange(show.map(swOf));
@@ -593,6 +649,8 @@ function render() {
   var r = route(), h, x;
   if (r.indexOf("d-") === 0 && (x = distById(r.slice(2)))) h = vDistrict(x);
   else if (r.indexOf("r-") === 0 && (x = regById(r.slice(2)))) h = vRegion(x);
+  else if (r.indexOf("lr-") === 0 && (x = regById(r.slice(3)))) h = vLRegion(x);
+  else if (r === "upper") h = vUpper(); else if (r === "lregions") h = vLRegions(); else if (r === "ubooths") h = vUBooths();
   else if (r === "latest") h = vLatest(); else if (r === "regions") h = vRegions(); else if (r === "districts") h = vDistricts(); else if (r === "booths") h = vBooths(); else if (r === "method") h = vMethod(); else h = vState();
   var act = document.activeElement, aid = act && act.id, pos = aid && act.selectionStart;
   app.innerHTML = h;
@@ -607,7 +665,7 @@ function fillControls() {
   opts = Object.keys(ks).filter(function (k) { return k !== "ung" && M.parties[k]; }).sort(function (a, b) { return (KNOWN[b] ? 1 : 0) - (KNOWN[a] ? 1 : 0) || ks[b] - ks[a]; });
   f.innerHTML = opts.map(function (k) { return '<option value="' + esc(k) + '"' + (k === ST.focus ? " selected" : "") + ">" + esc(pname(k)) + "</option>"; }).join("");
   var j = $("jump"), r = route();
-  j.innerHTML = '<option value="state">Victoria</option><optgroup label="Regions">' + M.regions.map(function (x) { return '<option value="r-' + x.id + '"' + (r === "r-" + x.id ? " selected" : "") + ">" + esc(x.name) + "</option>"; }).join("") + '</optgroup><optgroup label="Districts">' + M.districts.map(function (x) { return '<option value="d-' + x.id + '"' + (r === "d-" + x.id ? " selected" : "") + ">" + esc(x.name) + "</option>"; }).join("") + "</optgroup>";
+  j.innerHTML = '<option value="state">Victoria</option><optgroup label="Upper house regions">' + M.regions.map(function (x) { return '<option value="r-' + x.id + '"' + (r === "r-" + x.id ? " selected" : "") + ">" + esc(x.name) + "</option>"; }).join("") + '</optgroup><optgroup label="Lower house districts">' + M.districts.map(function (x) { return '<option value="d-' + x.id + '"' + (r === "d-" + x.id ? " selected" : "") + ">" + esc(x.name) + "</option>"; }).join("") + "</optgroup>";
   $("mode-sw").className = "seg" + (ST.mode === "sw" ? " on" : ""); $("mode-raw").className = "seg" + (ST.mode === "raw" ? " on" : "");
   $("mode-sw").setAttribute("aria-pressed", ST.mode === "sw"); $("mode-raw").setAttribute("aria-pressed", ST.mode === "raw");
 }
