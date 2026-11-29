@@ -357,18 +357,19 @@ function swingBars(items, k, title) {
 function sec(title, body, extra, note) { return '<section><div class="sec-head"><h3>' + title + "</h3>" + (extra || "") + "</div>" + (note ? '<div class="note">' + note + "</div>" : "") + body + "</section>"; }
 var LO_TABS = [["state", "Overview"], ["latest", "Latest booths"], ["districts", "Districts"], ["lregions", "By region"], ["booths", "Booths"]];
 var UP_TABS = [["upper", "Overview"], ["regions", "Regions"], ["ubooths", "Booths"]];
-function houseOf(cur) { return cur === "method" ? "" : UP_TABS.some(function (t) { return t[0] === cur; }) ? "up" : "lo"; }
+function houseOf(cur) { return cur === "method" ? "" : cur === "compare" ? "cmp" : UP_TABS.some(function (t) { return t[0] === cur; }) ? "up" : "lo"; }
 function tabs(cur) {
   var hs = houseOf(cur), lo = M.state.lower, up = M.state.upper;
   function big(href, title, sub, on, cls) { return '<a href="#' + href + '" class="' + (cls || "") + (on ? " on" : "") + '"' + (on ? ' aria-current="true"' : "") + "><b>" + title + "</b>" + (sub ? "<span>" + sub + "</span>" : "") + "</a>"; }
   var h = '<nav class="house" aria-label="House">' +
     big("state", "Lower house", "Legislative Assembly · " + M.districts.length + " districts · " + p1(pct(lo.total, lo.enrol)) + "% counted", hs === "lo") +
     big("upper", "Upper house", "Legislative Council · " + M.regions.length + " regions · " + p1(pct(up.total, up.enrol)) + "% counted", hs === "up") +
+    big("compare", "Lower v upper", "Same booths, both houses · conversion rate", hs === "cmp") +
     big("method", "Method", "", hs === "", "meth") + "</nav>";
-  if (hs) h += '<nav class="tabs" aria-label="' + (hs === "up" ? "Upper" : "Lower") + ' house pages">' + (hs === "up" ? UP_TABS : LO_TABS).map(function (t) { return '<a href="#' + t[0] + '"' + (t[0] === cur ? ' class="on" aria-current="page"' : "") + ">" + t[1] + "</a>"; }).join("") + "</nav>";
+  if (hs && hs !== "cmp") h += '<nav class="tabs" aria-label="' + (hs === "up" ? "Upper" : "Lower") + ' house pages">' + (hs === "up" ? UP_TABS : LO_TABS).map(function (t) { return '<a href="#' + t[0] + '"' + (t[0] === cur ? ' class="on" aria-current="page"' : "") + ">" + t[1] + "</a>"; }).join("") + "</nav>";
   return h;
 }
-function htag(hs) { return '<span class="housetag">' + (hs === "up" ? "Upper house" : "Lower house") + "</span>"; }
+function htag(hs) { return '<span class="housetag">' + (hs === "up" ? "Upper house" : hs === "cmp" ? "Lower v upper" : "Lower house") + "</span>"; }
 function mainParties(rows, n) { var out = [], seen = {}; if (row(rows, ST.focus)) { out.push(ST.focus); seen[ST.focus] = 1; } rows.forEach(function (r) { if (out.length < n && !seen[r.k] && r.v) { out.push(r.k); seen[r.k] = 1; } }); return out; }
 function swingDials(rows, n, sub) { var ks = mainParties(rows, n), R = swingRange(ks.map(function (k) { return swOf(row(rows, k)); })); return ks.map(function (k) { var r = row(rows, k); return swingDial(k, swOf(r), R, chip(k, pname(k) + " " + p1(r.p) + "%"), sub); }).join(""); }
 
@@ -640,6 +641,83 @@ function vMethod() {
     "<p>Unmatched booths (new, renamed or moved) still count in results but are left out of like-for-like swings. Narracan has no 2022 baseline because its 2022 election was postponed. Two-candidate swings are shown only where the same two parties made the final count in 2022.</p></details></section>";
 }
 
+
+/* ---------- lower v upper ---------- */
+function cvSum(list, f) {
+  var t = { n: 0, lf: 0, cf: 0, lv: 0, cv: 0, bn: 0, blf: 0, bcf: 0, blv: 0, bcv: 0 };
+  list.forEach(function (x) { if (!x || x.l[f] == null) return; t.n += x.n; t.lf += x.lf; t.cf += x.cf; t.lv += x.l[f]; t.cv += x.c[f] || 0; t.bn += x.bn || 0; t.blf += x.blf || 0; t.bcf += x.bcf || 0; t.blv += (x.bl || {})[f] || 0; t.bcv += (x.bc || {})[f] || 0; });
+  return cvCalc(t);
+}
+function cvCalc(t) {
+  t.la = t.lf ? 100 * t.lv / t.lf : null; t.lc = t.cf ? 100 * t.cv / t.cf : null;
+  t.gap = t.la != null && t.lc != null ? t.lc - t.la : null; t.r = t.la ? t.lc / t.la : null;
+  t.bla = t.blf ? 100 * t.blv / t.blf : null; t.blc = t.bcf ? 100 * t.bcv / t.bcf : null; t.br = t.bla ? t.blc / t.bla : null;
+  t.dr = t.r != null && t.br != null ? t.r - t.br : null; t.short = t.gap != null ? t.gap / 100 * t.cf : null;
+  return t;
+}
+function cvBooth(b, f) {
+  if (b.l[f] == null) return null;
+  var t = cvCalc({ n: 1, lf: b.lf, cf: b.cf, lv: b.l[f], cv: b.c[f] || 0, bn: b.b ? 1 : 0, blf: b.b ? b.b.lf : 0, bcf: b.b ? b.b.cf : 0, blv: b.b ? b.b.l[f] || 0 : 0, bcv: b.b ? b.b.c[f] || 0 : 0 });
+  t.b = b; t.d = distById(b.d); return t;
+}
+function r2(x) { return x == null || isNaN(x) ? "–" : x.toFixed(2); }
+function convCell(x) { return x == null ? '<span class="dim">–</span>' : '<span class="num" style="color:' + (x >= 1 ? "var(--ink)" : x >= 0.85 ? "var(--muted)" : "var(--p-oneNation)") + '">' + r2(x) + "</span>"; }
+function convDial(t, title, f) {
+  var max = 1.5, ticks = [0, 0.5, 1, 1.5].map(function (v) { return { t: v / max, label: String(v) }; });
+  return dial(title, dialSvg({
+    aria: title.replace(/<[^>]+>/g, "") + " conversion " + r2(t.r), segs: t.r == null ? [] : [{ t0: 0, t1: clamp(t.r / max), col: pcol(f) }], ticks: ticks,
+    marks: t.br != null ? [{ t: clamp(t.br / max), title: "2022 " + r2(t.br) }] : [], needle: t.r == null ? null : clamp(t.r / max), value: r2(t.r), unit: "lower " + p1(t.la) + "% → upper " + p1(t.lc) + "%"
+  }), (t.br != null ? "2022 " + r2(t.br) + " · " : "") + n0(t.n) + " booths · dashes: 2022");
+}
+function convCols(first) {
+  var f = ST.focus;
+  return first.concat([
+    { h: "Booths", tip: "Election day booths counted in both houses", v: function (t) { return t.n; }, r: function (t) { return n0(t.n); } },
+    { h: "Lower %", tip: pname(f) + " share of lower house formal votes at these booths", v: function (t) { return t.la; }, r: function (t) { return '<span class="num">' + p1(t.la) + "</span>"; } },
+    { h: "Upper %", tip: pname(f) + " share of upper house formal votes at the same booths", v: function (t) { return t.lc; }, r: function (t) { return '<span class="num">' + p1(t.lc) + "</span>"; } },
+    { h: "Gap", tip: "Upper % minus lower %, in points", v: function (t) { return t.gap; }, r: function (t) { return swcell(t.gap, f, 5); } },
+    { h: "Conversion", tip: "Upper % divided by lower %. 1.00 means every lower house vote carried over.", v: function (t) { return t.r; }, r: function (t) { return convCell(t.r); } },
+    { h: "2022", tip: "Conversion at the same booths in 2022", v: function (t) { return t.br; }, r: function (t) { return '<span class="dim">' + r2(t.br) + "</span>"; } },
+    { h: "Change", tip: "Conversion now minus 2022", v: function (t) { return t.dr; }, r: function (t) { return t.dr == null ? "–" : '<span class="num">' + (t.dr > 0 ? "+" : "") + t.dr.toFixed(2) + "</span>"; } },
+    { h: "Upper votes v lower", tip: "Upper house votes at these booths minus what the lower house share would give", v: function (t) { return t.short; }, r: function (t) { return t.short == null ? "–" : '<span class="num">' + (t.short > 0 ? "+" : "") + n0(Math.round(t.short)) + "</span>"; } }
+  ]);
+}
+function vCompare() {
+  var f = ST.focus, C = M.conv, h = tabs("compare");
+  h += '<div class="head"><h2>' + htag("cmp") + 'Lower v upper house</h2><span class="sub">' + esc(pname(f)) + " lower house vote against upper house vote at the same booths</span></div>";
+  if (!C || C.error || !C.districts) return h + '<div class="empty">No booth comparison yet' + (C && C.error ? " (" + esc(C.error) + ")" : "") + ".</div>";
+  var dc = function (d) { return C.districts[d.id]; };
+  var st = cvSum(M.districts.map(dc), f), T = (M.meta && M.meta.targets) || {};
+  var dials = [convDial(st, "All Victoria", f)].concat((T.regions || []).map(function (id) { var r = regById(id); if (!r) return ""; return convDial(cvSum(r.districts.map(function (x) { return C.districts[x]; }), f), '<a class="lnk" href="#r-' + r.id + '">' + esc(r.name) + "</a>", f); }));
+  (T.districts || []).forEach(function (id) { var d = distById(id); if (d && C.districts[id]) dials.push(convDial(cvSum([C.districts[id]], f), '<a class="lnk" href="#d-' + d.id + '">' + esc(d.name) + "</a>", f)); });
+  h += sec("Conversion rate", '<div class="dials">' + dials.join("") + "</div>", "", "Conversion is the " + esc(pname(f)) + " upper house share divided by its lower house share, at the same election day booths. 1.00 means the party kept its whole lower house vote in the upper house; 0.80 means it kept four in five. Only booths counted in both houses are used, because the upper house count is well behind the lower house and has no district split. A venue serving several districts has its upper house votes shared between them in proportion to their lower house votes.");
+  var regs = M.regions.map(function (r) { var t = cvSum(r.districts.map(function (x) { return C.districts[x]; }), f); t.reg = r; var lo = row(r.lower.rows, f), up = row(r.upper.rows, f); t.alo = lo ? lo.p : null; t.aup = up ? up.p : null; return t; }).filter(function (t) { return t.n && t.la != null; });
+  h += sec("By region", table("cv-r", convCols([
+    { h: "Region", l: 1, cls: "name", v: function (t) { return t.reg.name; }, r: function (t) { return '<a class="lnk" href="#r-' + t.reg.id + '">' + esc(t.reg.name) + "</a>"; } }
+  ]).concat([
+    { h: "All lower %", tip: "Whole lower house count so far in the region's districts, all vote types", v: function (t) { return t.alo; }, r: function (t) { return '<span class="dim">' + p1(t.alo) + "</span>"; } },
+    { h: "All upper %", tip: "Whole upper house count so far in the region, all vote types", v: function (t) { return t.aup; }, r: function (t) { return '<span class="dim">' + p1(t.aup) + "</span>"; } }
+  ]), regs, { sort: 0, dir: 1 }), "", "The last two columns are the whole count so far in each house, not like-for-like: the two houses are at different stages of the count.");
+  var ds = areaDistricts().map(function (d) { var t = cvSum([C.districts[d.id]], f); t.dd = d; return t; }).filter(function (t) { return t.n && t.la != null; });
+  h += sec("By district", table("cv-d", convCols([
+    { h: "District", l: 1, cls: "name", v: function (t) { return t.dd.name; }, r: function (t) { return '<a class="lnk" href="#d-' + t.dd.id + '">' + esc(t.dd.name) + "</a>"; } },
+    { h: "Region", l: 1, v: function (t) { var r = regById(t.dd.region); return r ? r.name : ""; }, r: function (t) { var r = regById(t.dd.region); return r ? '<span class="dim">' + esc(r.name) + "</span>" : ""; } }
+  ]), ds, { sort: 6, dir: 1, text: function (t) { var r = regById(t.dd.region); return t.dd.name + " " + (r ? r.name : ""); } }), filterBox("cv-d", "Filter by district or region"), areaNote() + "Districts where " + esc(pname(f)) + " stands in the lower house. Sorted by conversion, lowest first.");
+  var bs = (C.booths || []).filter(function (b) { var d = distById(b.d); return d && inArea(d); }).map(function (b) { return cvBooth(b, f); }).filter(Boolean);
+  h += sec("By booth", table("cv-b", [
+    { h: "Booth", l: 1, cls: "name", v: function (t) { return t.b.n; }, r: function (t) { return esc(t.b.n); } },
+    { h: "District", l: 1, v: function (t) { return t.d ? t.d.name : ""; }, r: function (t) { return t.d ? '<a class="lnk dim" href="#d-' + t.d.id + '">' + esc(t.d.name) + "</a>" : ""; } },
+    { h: "Lower formal", v: function (t) { return t.lf; }, r: function (t) { return n0(t.lf); } },
+    { h: "Lower votes", v: function (t) { return t.lv; }, r: function (t) { return n0(t.lv); } },
+    { h: "Lower %", v: function (t) { return t.la; }, r: function (t) { return '<span class="num">' + p1(t.la) + "</span>"; } },
+    { h: "Upper votes", tip: "Upper house votes at this venue (shared out if it serves several districts)", v: function (t) { return t.cv; }, r: function (t) { return n0(Math.round(t.cv)); } },
+    { h: "Upper %", v: function (t) { return t.lc; }, r: function (t) { return '<span class="num">' + p1(t.lc) + "</span>"; } },
+    { h: "Gap", v: function (t) { return t.gap; }, r: function (t) { return swcell(t.gap, f, 5); } },
+    { h: "Conversion", v: function (t) { return t.r; }, r: function (t) { return convCell(t.r); } },
+    { h: "2022", v: function (t) { return t.br; }, r: function (t) { return '<span class="dim">' + r2(t.br) + "</span>"; } }
+  ], bs, { sort: 3, limit: 400, text: function (t) { return t.b.n + " " + (t.d ? t.d.name : ""); } }), filterBox("cv-b", "Filter by booth or district"), areaNote() + "Election day booths counted in both houses. Small booths swing a lot, so read conversion alongside the vote numbers.");
+  return h;
+}
 /* ---------- shell ---------- */
 function route() { return (location.hash || "#state").slice(1); }
 function render() {
@@ -650,7 +728,7 @@ function render() {
   if (r.indexOf("d-") === 0 && (x = distById(r.slice(2)))) h = vDistrict(x);
   else if (r.indexOf("r-") === 0 && (x = regById(r.slice(2)))) h = vRegion(x);
   else if (r.indexOf("lr-") === 0 && (x = regById(r.slice(3)))) h = vLRegion(x);
-  else if (r === "upper") h = vUpper(); else if (r === "lregions") h = vLRegions(); else if (r === "ubooths") h = vUBooths();
+  else if (r === "upper") h = vUpper(); else if (r === "compare") h = vCompare(); else if (r === "lregions") h = vLRegions(); else if (r === "ubooths") h = vUBooths();
   else if (r === "latest") h = vLatest(); else if (r === "regions") h = vRegions(); else if (r === "districts") h = vDistricts(); else if (r === "booths") h = vBooths(); else if (r === "method") h = vMethod(); else h = vState();
   var act = document.activeElement, aid = act && act.id, pos = aid && act.selectionStart;
   app.innerHTML = h;

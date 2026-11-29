@@ -694,7 +694,16 @@ def build_model(cur: dict[str, Any], base: dict[str, Any] | None, status: str | 
         "regions": regions,
         "areas": areas,
         "districts": districts,
+        "conv": _conversion(cur, base, L),
     }
+
+
+def _conversion(cur, base, L):
+    from .convert import conversion
+    try:
+        return conversion(cur, base, L)
+    except Exception as e:  # never let the comparison tab break the board
+        return {"error": str(e)}
 
 
 def empty_model(status: str) -> dict[str, Any]:
