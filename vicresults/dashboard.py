@@ -674,7 +674,7 @@ def build_model(cur: dict[str, Any], base: dict[str, Any] | None, status: str | 
     districts.sort(key=lambda d: d["name"])
     try:
         from .project import project
-        project(districts)
+        project(districts, ex.get("pev"))
     except Exception:  # a projection must never break the board
         pass
     for r in regions:
@@ -742,6 +742,8 @@ def load_extras(folder) -> dict[str, Any]:
     targets.json  {"districts": ["Footscray", ...], "regions": ["Northern Metropolitan", ...]}
     tcp-overrides.json  {"Thomastown": ["ALP", "LIB"], ...}: seats where the VEC counts the wrong 2CP pair;
         the page shows an estimate for the named pair instead (see tcpfix.py)
+    postal-early.json  {"Thomastown": {"app", "canc", "pret", "early"}, ...}: VEC postal and early voting
+        summary by district (see project.py)
     """
     import csv
     import json
@@ -771,6 +773,9 @@ def load_extras(folder) -> dict[str, Any]:
     t = folder / "targets.json"
     if t.exists():
         ex["targets"] = json.loads(t.read_text())
+    pv = folder / "postal-early.json"
+    if pv.exists():
+        ex["pev"] = json.loads(pv.read_text())
     o = folder / "tcp-overrides.json"
     if o.exists():
         ex["tcp_overrides"] = json.loads(o.read_text())

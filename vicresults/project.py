@@ -56,8 +56,17 @@ def _factors(districts, cur: bool):
     return out
 
 
-def project(districts: list[dict]) -> None:
-    """Adds d["proj"] = {"total", "rem": {type: votes}, "v": [...], "p": [...]} to each district."""
+POSTAL_LATE = 0.3   # share of postal packs still out (issued less returned) expected back by the deadline
+
+
+def project(districts: list[dict], pev: dict | None = None) -> None:
+    """pev: {district name: {"app", "canc", "pret", "early"}} from the VEC postal and early voting summary
+    (applications, cancellations, postal votes returned, early votes taken, by district of enrolment).
+    With it, expected postal and early totals come from 2026 figures instead of 2022, and early votes
+    beyond the district's own count (cast outside the district) are split half like its own early votes
+    and half like absent votes.
+
+    Adds d["proj"] = {"total", "rem": {type: votes}, "v": [...], "p": [...]} to each district."""
     counted = defaultdict(int)
     for d in districts:
         for t in d.get("types") or []:
@@ -71,9 +80,12 @@ def project(districts: list[dict]) -> None:
             return f22[t][k]
         return 1.0
 
+    pev = {_agg(k).lower(): v for k, v in (pev or {}).items()}
     for d in districts:
         if not d.get("formal"):
             continue
+        pv = pev.get(d["name"].lower())
+        fr = d["formal"] / d["total"] if d.get("total") else 0.95
         n = len(d["cands"])
         keys = [_agg(c["k"]) for c in d["cands"]]
         ty = {t["t"]: t for t in d.get("types") or []}
@@ -94,10 +106,24 @@ def project(districts: list[dict]) -> None:
                 add[i] += r * ord_share[i]
         for t in LATE_TYPES:
             x = ty.get(t) or {"f": 0, "v": [0] * n, "bf": 0}
-            r = max(0.0, (x.get("bf") or 0) * scale - x["f"])
+            exp = (x.get("bf") or 0) * scale
+            if pv and t == "early":
+                exp = (pv.get("early") or 0) * fr
+            elif pv and t == "postal":
+                out = max(0, (pv.get("app") or 0) - (pv.get("canc") or 0) - (pv.get("pret") or 0))
+                exp = ((pv.get("pret") or 0) + POSTAL_LATE * out) * fr
+            r = max(0.0, exp - x["f"])
             if r < 1:
                 continue
-            if x["f"] >= OWN_MIN:
+            if pv and t == "early":
+                # early votes beyond the district's own count were mostly cast outside it: split half like
+                # the district's own early votes and half like absent votes (in 2022 Thomastown, out of
+                # district early votes ran VS-GRN -3.0, between home early +3.2 and absent -6.5)
+                ab = [s * factor("absent", k) for s, k in zip(ord_share, keys)]
+                tot = sum(ab) or 1.0
+                own = [v / x["f"] for v in x["v"]] if x["f"] >= OWN_MIN else [a / tot for a in ab]
+                sh = [(o + a / tot) / 2 for o, a in zip(own, ab)]
+            elif x["f"] >= OWN_MIN:
                 sh = [v / x["f"] for v in x["v"]]
             else:
                 sh = [s * factor(t, k) for s, k in zip(ord_share, keys)]
@@ -109,4 +135,4 @@ def project(districts: list[dict]) -> None:
         v = [c["v"] + a for c, a in zip(d["cands"], add)]
         total = sum(v)
         d["proj"] = {"total": round(total), "rem": rem, "v": [round(x) for x in v],
-                     "p": [round(100 * x / total, 2) if total else None for x in v]}
+                     "p": [round(100 * x / total, 2) if total else None for x in v], "pev": bool(pv)}
