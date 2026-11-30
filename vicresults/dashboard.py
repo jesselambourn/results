@@ -672,6 +672,11 @@ def build_model(cur: dict[str, Any], base: dict[str, Any] | None, status: str | 
         dparts[d["id"]] = (d, (like, v, bv, bf))
         rparts.setdefault(d["region"], []).append((d, (like, v, bv, bf)))
     districts.sort(key=lambda d: d["name"])
+    try:
+        from .project import project
+        project(districts)
+    except Exception:  # a projection must never break the board
+        pass
     for r in regions:
         mine = rparts.get(r["id"], [])
         r["districts"] = sorted(d["id"] for d, _ in mine)

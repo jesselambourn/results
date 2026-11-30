@@ -292,6 +292,14 @@ function partyTable(id, rows, o, seats, quota) {
     cols.push({ h: "Won 2022", v: function (r) { return r.held; }, r: function (r) { return '<span class="dim">' + (r.held || 0) + "</span>"; } }); }
   return table(id, cols, rows, { sort: 1 });
 }
+function projFocus(d) { var c = dFocus(d); if (!c || !d.proj || !d.formal) return null; return d.proj.p[d.cands.indexOf(c)]; }
+var REM_NAMES = { ordinary: "election day", early: "early", postal: "postal", absent: "absent", provisional: "provisional", markedAsVoted: "marked as voted" };
+function projNote(d) {
+  if (!d.proj) return "";
+  var r = d.proj.rem || {}, ks = Object.keys(r).filter(function (k) { return r[k] > 0; }), left = ks.reduce(function (a, k) { return a + r[k]; }, 0);
+  if (!left) return "Projected columns: nothing left to count on 2022 patterns, so the projection matches the count.";
+  return "Projected columns: about " + n0(left) + " formal votes still to come (" + ks.map(function (k) { return n0(r[k]) + " " + (REM_NAMES[k] || k); }).join(", ") + "), from 2022 vote type totals scaled for enrolment, less what is counted. Each type is split by this district's own count of that type where at least 1,000 are in, otherwise by its election day shares adjusted for how each party does on that type statewide. A rough guide, not a forecast of the final count.";
+}
 function districtTable(id, ds) {
   var R = swingRange(ds.map(function (d) { return swOf(dFocus(d)); }));
   return table(id, [
@@ -304,6 +312,7 @@ function districtTable(id, ds) {
     { h: "2CP swing", tip: "Only where the same two parties made the final count in 2022", v: function (d) { if (!d.tcp || !d.tcp.total || !d.tcp.same) return null; var w = d.tcp.c[0].v >= d.tcp.c[1].v ? d.tcp.c[0] : d.tcp.c[1]; return swOf(w); }, r: function (d) { if (!d.tcp || !d.tcp.total) return '<span class="dim">–</span>'; if (!d.tcp.same) return '<span class="dim" title="A different pair made the final count in 2022">new pair</span>'; var w = d.tcp.c[0].v >= d.tcp.c[1].v ? d.tcp.c[0] : d.tcp.c[1]; return swcell(swOf(w), w.k, 15); } },
     { h: esc(pshort(ST.focus)) + " votes", v: function (d) { var c = dFocus(d); return c ? c.v : null; }, r: function (d) { var c = dFocus(d); return c ? n0(c.v) : '<span class="dim">n/a</span>'; } },
     { h: esc(pshort(ST.focus)) + " %", v: function (d) { var c = dFocus(d); return c && d.formal ? c.p : null; }, r: function (d) { var c = dFocus(d); return c ? '<span class="num">' + p1(d.formal ? c.p : null) + "</span>" : '<span class="dim" title="Not standing here">n/a</span>'; } },
+    { h: "Proj %", tip: "Projected final first preference share once the remaining votes are counted", v: function (d) { return projFocus(d); }, r: function (d) { var q = projFocus(d); return q == null ? '<span class="dim">–</span>' : '<span class="num">' + p1(q) + "</span>"; } },
     { h: "2022 %", v: function (d) { var c = dFocus(d); return c ? c.bp : null; }, r: function (d) { var c = dFocus(d); return '<span class="dim">' + (c && c.new ? "new" : p1(c ? c.bp : null)) + "</span>"; } },
     { h: esc(pshort(ST.focus)) + " swing", tip: swLabel(), v: function (d) { return swOf(dFocus(d)); }, r: function (d) { return swcell(swOf(dFocus(d)), ST.focus, R); } }
   ], ds, { sort: 0, dir: 1, text: function (d) { var r = regById(d.region); return d.name + " " + (r ? r.name : "") + " " + (d.lead ? pname(d.lead) : ""); } });
@@ -646,10 +655,14 @@ function vDistrict(d) {
     { h: "Party", l: 1, v: function (c) { return pname(c.k); }, r: function (c) { return chip(c.k); } },
     { h: "Votes", v: function (c) { return c.v; }, r: function (c) { return n0(c.v); } },
     { h: "%", v: function (c) { return c.p; }, r: function (c) { return '<span class="num">' + p1(c.p) + "</span>"; } },
-    { h: "", l: 1, cls: "barc", r: function (c) { return bar(c.p, max, c.k); } },
+    { h: "", l: 1, cls: "barc", r: function (c) { return bar(c.p, max, c.k); } }
+  ].concat(d.proj ? [
+    { h: "Projected", tip: "Projected final first preference votes, once the remaining votes are counted", v: function (c) { return d.proj.v[d.cands.indexOf(c)]; }, r: function (c) { return '<span class="dim">' + n0(d.proj.v[d.cands.indexOf(c)]) + "</span>"; } },
+    { h: "Proj %", tip: "Projected final first preference share", v: function (c) { return d.proj.p[d.cands.indexOf(c)]; }, r: function (c) { var i = d.cands.indexOf(c), q = d.proj.p[i], dd = q != null && c.p != null ? q - c.p : null; return '<span class="num">' + p1(q) + "</span>" + (dd != null && Math.abs(dd) >= 0.05 ? ' <span class="dim">(' + (dd > 0 ? "+" : "−") + p1(Math.abs(dd)) + ")</span>" : ""); } }
+  ] : []).concat([
     { h: "2022 %", v: function (c) { return c.bp; }, r: function (c) { return '<span class="dim">' + (c.new ? "did not stand" : p1(c.bp)) + "</span>"; } },
     { h: "Swing", tip: swLabel(), v: swOf, r: function (c) { return swcell(swOf(c), c.k, Rc); } }
-  ], d.cands, { sort: 2 }));
+  ]), d.cands, { sort: 2 }), "", projNote(d));
   if (d.tcp) {
     var t = d.tcp, bp = t.basePair;
     h += sec(t.est ? "Two-candidate preferred (estimate)" : "Two-candidate preferred", table("d-t", [

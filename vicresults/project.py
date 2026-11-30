@@ -1,0 +1,112 @@
+"""Projected final primary votes for each lower house district.
+
+For each vote type, the votes still to come are the 2022 count of that type, scaled by the change in
+enrolment, less what has been counted so far (never below zero). Ordinary votes still to come are the
+2022 votes at election day booths that have not reported yet.
+
+The remaining votes of a type are split between candidates:
+  - by the district's own counted share for that type, once at least OWN_MIN of that type is counted;
+  - otherwise by the district's counted ordinary share times a party factor for that type. The factor is
+    the party's share of that type over its ordinary share, from 2026 votes counted statewide in seats the
+    party contests, or from 2022 when too little of the type is counted yet (absent votes, for example).
+    A party with no factor gets 1.
+"""
+from __future__ import annotations
+
+from collections import defaultdict
+
+OWN_MIN = 1000      # counted votes of a type before a district's own split is trusted
+STATE_MIN = 20000   # counted votes of a type statewide before 2026 factors are used
+SCALE_RANGE = (0.6, 1.6)
+LATE_TYPES = ("early", "postal", "absent", "provisional", "markedAsVoted")
+
+
+def _agg(k: str) -> str:
+    return "ind" if k.startswith("ind:") else k
+
+
+def _factors(districts, cur: bool):
+    """{type: {party: factor}} from counted (cur) or 2022 (not cur) votes."""
+    fk, vk = ("f", "v") if cur else ("bf", "bv")
+    tot = defaultdict(lambda: defaultdict(lambda: [0, 0, 0, 0]))  # t -> k -> [v_t, f_t, v_ord, f_ord]
+    for d in districts:
+        ty = {t["t"]: t for t in d.get("types") or []}
+        o = ty.get("ordinary")
+        if not o or not o.get(fk):
+            continue
+        keys = [_agg(c["k"]) for c in d["cands"]]
+        for t, x in ty.items():
+            if t == "ordinary" or not x.get(fk):
+                continue
+            seen = defaultdict(lambda: [0, 0])
+            for k, vt, vo in zip(keys, x.get(vk) or [], o.get(vk) or []):
+                seen[k][0] += vt
+                seen[k][1] += vo
+            for k, (vt, vo) in seen.items():
+                if not cur and not (vt or vo):
+                    continue  # the party did not run here in 2022
+                a = tot[t][k]
+                a[0] += vt; a[1] += x[fk]; a[2] += vo; a[3] += o[fk]
+    out = {}
+    for t, ks in tot.items():
+        out[t] = {}
+        for k, (vt, ft, vo, fo) in ks.items():
+            if ft >= STATE_MIN and vo and fo and ft:
+                out[t][k] = (vt / ft) / (vo / fo)
+    return out
+
+
+def project(districts: list[dict]) -> None:
+    """Adds d["proj"] = {"total", "rem": {type: votes}, "v": [...], "p": [...]} to each district."""
+    counted = defaultdict(int)
+    for d in districts:
+        for t in d.get("types") or []:
+            counted[t["t"]] += t["f"]
+    f26, f22 = _factors(districts, True), _factors(districts, False)
+
+    def factor(t, k):
+        if counted[t] >= STATE_MIN and k in f26.get(t, {}):
+            return f26[t][k]
+        if k in f22.get(t, {}):
+            return f22[t][k]
+        return 1.0
+
+    for d in districts:
+        if not d.get("formal"):
+            continue
+        n = len(d["cands"])
+        keys = [_agg(c["k"]) for c in d["cands"]]
+        ty = {t["t"]: t for t in d.get("types") or []}
+        scale = 1.0
+        if d.get("enrol") and d.get("bEnrol"):
+            scale = min(max(d["enrol"] / d["bEnrol"], SCALE_RANGE[0]), SCALE_RANGE[1])
+        o = ty.get("ordinary") or {}
+        ord_share = [v / o["f"] for v in o["v"]] if o.get("f") else [c["v"] / d["formal"] for c in d["cands"]]
+
+        add = [0.0] * n
+        rem = {}
+        # election day booths not in yet
+        wait = sum(b.get("bf") or 0 for b in d.get("booths") or [] if b.get("w") and not b.get("c"))
+        if wait:
+            r = wait * scale
+            rem["ordinary"] = round(r)
+            for i in range(n):
+                add[i] += r * ord_share[i]
+        for t in LATE_TYPES:
+            x = ty.get(t) or {"f": 0, "v": [0] * n, "bf": 0}
+            r = max(0.0, (x.get("bf") or 0) * scale - x["f"])
+            if r < 1:
+                continue
+            if x["f"] >= OWN_MIN:
+                sh = [v / x["f"] for v in x["v"]]
+            else:
+                sh = [s * factor(t, k) for s, k in zip(ord_share, keys)]
+                tot = sum(sh) or 1.0
+                sh = [s / tot for s in sh]
+            rem[t] = round(r)
+            for i in range(n):
+                add[i] += r * sh[i]
+        v = [c["v"] + a for c, a in zip(d["cands"], add)]
+        total = sum(v)
+        d["proj"] = {"total": round(total), "rem": rem, "v": [round(x) for x in v],
+                     "p": [round(100 * x / total, 2) if total else None for x in v]}
