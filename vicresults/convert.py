@@ -19,8 +19,11 @@ def _party(k: str) -> bool:
     return ":" not in k
 
 
-def _sides(data: dict, L: Labels) -> dict:
-    """{district: {booth name: (lf, {k: v}, cf, {k: v})}} for VotingCentre booths with both houses."""
+def _sides(data: dict, L: Labels, kind: str = "VotingCentre") -> dict:
+    """{district: {booth name: (lf, {k: v}, cf, {k: v})}} for booths of one classification with both houses.
+
+    kind "VotingCentre" = election day booths; "EarlyVotingCentre" = early voting centres.
+    """
     gnames: dict[int, str] = {}
     up: dict = {}
     for c in _uh(data):
@@ -41,12 +44,26 @@ def _sides(data: dict, L: Labels) -> dict:
                     v[k] += _votes(g.get("groupVotes"))
             up[p["pollingPlaceIdentifier"]["id"]] = (f, dict(v))
     rows = []
+    spare: list = []
     lf_by_id: dict = defaultdict(int)
     for c in _lh(data):
         dn = norm((c.get("pollingDistrictIdentifier") or {}).get("name") or c["contestIdentifier"]["contestName"])
         for p in _pp(c):
             pi = p["pollingPlaceIdentifier"]
-            if pi.get("classification") not in ("VotingCentre", None) or pi.get("id") not in up:
+            cl = pi.get("classification")
+            if (cl != kind and not (kind == "VotingCentre" and cl is None)) or pi.get("id") not in up:
+                if kind != "EarlyVotingCentre" or cl != kind:
+                    continue
+                # an early centre whose own id has no upper house count yet: keep it aside, it may belong to a
+                # same-named centre whose upper house id holds several districts' batches (see below)
+                f = _votes((p.get("firstPreferences") or {}).get("formal"))
+                if f:
+                    v: dict = defaultdict(int)
+                    for x in (p.get("firstPreferences") or {}).get("candidate") or []:
+                        k = L.cand(x["candidateIdentifier"])
+                        if _party(k):
+                            v[k] += _votes(x)
+                    spare.append((dn, pi.get("name") or "", pi.get("id"), f, dict(v)))
                 continue
             pfp = p.get("firstPreferences") or {}
             f = _votes(pfp.get("formal"))
@@ -59,6 +76,17 @@ def _sides(data: dict, L: Labels) -> dict:
                     v[k] += _votes(x)
             rows.append((dn, pi.get("name") or "", pi["id"], f, dict(v)))
             lf_by_id[pi["id"]] += f
+    if kind == "EarlyVotingCentre":
+        # The VEC sometimes counts several districts' batches from one centre under a single upper house id
+        # (Preston EVC 2 = Preston + Thomastown voters). When the upper house count is well above the lower house
+        # count for that id, add the same-named lower house centres that have no upper house count of their own.
+        names = {pid: name for _, name, pid, _, _ in rows}
+        for pid, lf in list(lf_by_id.items()):
+            if up[pid][0] > 1.15 * lf:
+                for dn, name, sid, f, v in spare:
+                    if name == names[pid]:
+                        rows.append((dn, name, pid, f, v))
+                        lf_by_id[pid] += f
     out: dict = defaultdict(dict)
     for dn, name, pid, f, v in rows:
         cf, cv = up[pid]
@@ -96,4 +124,8 @@ def conversion(cur: dict, base: dict | None, L: Labels | None = None) -> dict:
             booths.append(row)
         districts[dn] = {"n": t["n"], "lf": t["lf"], "cf": r(t["cf"]), "l": dict(t["l"]), "c": {k: r(v) for k, v in t["c"].items()},
                          "bn": t["bn"], "blf": t["blf"], "bcf": r(t["bcf"]), "bl": dict(t["bl"]), "bc": {k: r(v) for k, v in t["bc"].items()}}
-    return {"districts": districts, "booths": booths}
+    evcs = []
+    for dn, bs in _sides(cur, L, "EarlyVotingCentre").items():
+        for name, lf, lv, cf, cv in bs.values():
+            evcs.append({"n": name, "d": dn, "lf": lf, "cf": r(cf), "l": lv, "c": {k: r(v) for k, v in cv.items()}})
+    return {"districts": districts, "booths": booths, "evcs": evcs}
