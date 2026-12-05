@@ -789,13 +789,15 @@ function vCompare() {
     { h: "Centre", l: 1, cls: "name", v: function (t) { return t.b.n; }, r: function (t) { return esc(t.b.n); } },
     { h: "District", l: 1, tip: "District of the voters in this batch. A centre that takes votes for several districts has a row for each district counted.", v: function (t) { return t.d ? t.d.name : ""; }, r: function (t) { return t.d ? '<a class="lnk dim" href="#d-' + t.d.id + '">' + esc(t.d.name) + "</a>" : ""; } },
     { h: "Lower formal", v: function (t) { return t.lf; }, r: function (t) { return n0(t.lf); } },
+    { h: "Lower votes", v: function (t) { return t.lv; }, r: function (t) { return n0(t.lv); } },
     { h: "Lower %", v: function (t) { return t.la; }, r: function (t) { return '<span class="num">' + p1(t.la) + "</span>"; } },
+    { h: "Upper formal", tip: "Upper house formal votes for this district's voters at the centre", v: function (t) { return t.cf; }, r: function (t) { return n0(Math.round(t.cf)); } },
     { h: "Upper votes", tip: "Upper house votes for this district's voters at the centre (shared out if one upper house count covers several districts)", v: function (t) { return t.cv; }, r: function (t) { return n0(Math.round(t.cv)); } },
     { h: "Upper %", v: function (t) { return t.lc; }, r: function (t) { return '<span class="num">' + p1(t.lc) + "</span>"; } },
     { h: "Conversion", v: function (t) { return t.r; }, r: function (t) { return convCell(t.r); } },
     { h: "District ED conv.", tip: "The district's conversion at election day booths", v: function (t) { return t.edr; }, r: function (t) { return '<span class="dim">' + r2(t.edr) + "</span>"; } },
     { h: "Upper v expected", tip: "Upper house votes minus lower house votes x the district's election day conversion", v: function (t) { return t.dev; }, r: function (t) { return t.dev == null ? "–" : '<span class="num">' + (t.dev > 0 ? "+" : "") + n0(Math.round(t.dev)) + "</span>"; } }
-  ], es, { sort: 8, dir: 1, text: function (t) { return t.b.n + " " + (t.d ? t.d.name : ""); } }), filterBox("cv-e", "Filter by centre or district"), areaNote() + "Early voting centres counted in both houses. Expected = the centre's lower house votes x its district's election day conversion; early voters usually convert a little worse than election day voters.");
+  ], es, { sort: 10, dir: 1, text: function (t) { return t.b.n + " " + (t.d ? t.d.name : ""); } }), filterBox("cv-e", "Filter by centre or district"), areaNote() + "Early voting centres counted in both houses. Expected = the centre's lower house votes x its district's election day conversion; early voters usually convert a little worse than election day voters.");
   return h;
 }
 /* ---------- shell ---------- */
