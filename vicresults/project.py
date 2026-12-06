@@ -95,6 +95,30 @@ def project(districts: list[dict], pev: dict | None = None) -> None:
         o = ty.get("ordinary") or {}
         ord_share = [v / o["f"] for v in o["v"]] if o.get("f") else [c["v"] / d["formal"] for c in d["cands"]]
 
+        def prior(t):
+            """Share of a type not yet counted here: ordinary share x party factor, where the factor is this
+            district's own 2022 ratio for the type (rescaled by the statewide change since 2022) when the
+            party ran here in 2022, else the statewide factor. Blended with the district's own counted
+            share of the type, weighted by how much is counted (OWN_MIN counted = equal weight)."""
+            x = ty.get(t) or {}
+            bo = o.get("bv") or []
+            fac = []
+            for i, k in enumerate(keys):
+                f = factor(t, k)
+                bt = (x.get("bv") or [0] * n)[i] if x.get("bv") else 0
+                if x.get("bf") and o.get("bf") and i < len(bo) and bo[i] >= 100 and bt >= 30:
+                    loc = (bt / x["bf"]) / (bo[i] / o["bf"])
+                    chg = f / f22[t][k] if (counted[t] >= STATE_MIN and k in f26.get(t, {}) and k in f22.get(t, {})) else 1.0
+                    f = loc * chg
+                fac.append(f)
+            sh = [s * f for s, f in zip(ord_share, fac)]
+            tot = sum(sh) or 1.0
+            sh = [v / tot for v in sh]
+            if x.get("f"):
+                w = x["f"] / (x["f"] + OWN_MIN)
+                sh = [w * v / x["f"] + (1 - w) * p for v, p in zip(x["v"], sh)]
+            return sh
+
         add = [0.0] * n
         rem = {}
         # election day booths not in yet
@@ -119,16 +143,13 @@ def project(districts: list[dict], pev: dict | None = None) -> None:
                 # early votes beyond the district's own count were mostly cast outside it: split half like
                 # the district's own early votes and half like absent votes (in 2022 Thomastown, out of
                 # district early votes ran VS-GRN -3.0, between home early +3.2 and absent -6.5)
-                ab = [s * factor("absent", k) for s, k in zip(ord_share, keys)]
-                tot = sum(ab) or 1.0
-                own = [v / x["f"] for v in x["v"]] if x["f"] >= OWN_MIN else [a / tot for a in ab]
-                sh = [(o + a / tot) / 2 for o, a in zip(own, ab)]
+                ab = prior("absent")
+                own = [v / x["f"] for v in x["v"]] if x["f"] >= OWN_MIN else prior(t)
+                sh = [(o + a) / 2 for o, a in zip(own, ab)]
             elif x["f"] >= OWN_MIN:
                 sh = [v / x["f"] for v in x["v"]]
             else:
-                sh = [s * factor(t, k) for s, k in zip(ord_share, keys)]
-                tot = sum(sh) or 1.0
-                sh = [s / tot for s in sh]
+                sh = prior(t)
             rem[t] = round(r)
             for i in range(n):
                 add[i] += r * sh[i]
