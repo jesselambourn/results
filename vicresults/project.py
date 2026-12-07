@@ -19,6 +19,7 @@ OWN_MIN = 1000      # counted votes of a type before a district's own split is t
 STATE_MIN = 20000   # counted votes of a type statewide before 2026 factors are used
 SCALE_RANGE = (0.6, 1.6)
 LATE_TYPES = ("early", "postal", "absent", "provisional", "markedAsVoted")
+ED_TYPES = ("absent", "provisional", "markedAsVoted")
 
 
 def _agg(k: str) -> str:
@@ -128,9 +129,15 @@ def project(districts: list[dict], pev: dict | None = None) -> None:
             rem["ordinary"] = round(r)
             for i in range(n):
                 add[i] += r * ord_share[i]
+        # absent, provisional and marked-as-voted votes are cast on election day: scale them by the change
+        # in election day votes (counted plus booths still out), not by enrolment, since the growth in
+        # enrolment has gone to early voting
+        ed_scale = scale
+        if o.get("bf") and o.get("f"):
+            ed_scale = min(max((o["f"] + (rem.get("ordinary") or 0)) / o["bf"], SCALE_RANGE[0]), SCALE_RANGE[1])
         for t in LATE_TYPES:
             x = ty.get(t) or {"f": 0, "v": [0] * n, "bf": 0}
-            exp = (x.get("bf") or 0) * scale
+            exp = (x.get("bf") or 0) * (ed_scale if t in ED_TYPES else scale)
             if pv and t == "early":
                 exp = (pv.get("early") or 0) * fr
             elif pv and t == "postal":
