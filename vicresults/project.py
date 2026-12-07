@@ -146,6 +146,11 @@ def project(districts: list[dict], pev: dict | None = None) -> None:
                 ab = prior("absent")
                 own = [v / x["f"] for v in x["v"]] if x["f"] >= OWN_MIN else prior(t)
                 sh = [(o + a) / 2 for o, a in zip(own, ab)]
+                ood = x.get("ood") or {}
+                if ood.get("f"):
+                    # blend in the out-of-district early votes already counted here
+                    w = ood["f"] / (ood["f"] + OWN_MIN)
+                    sh = [w * v / ood["f"] + (1 - w) * p for v, p in zip(ood["v"], sh)]
             elif x["f"] >= OWN_MIN:
                 sh = [v / x["f"] for v in x["v"]]
             else:

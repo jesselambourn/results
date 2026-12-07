@@ -313,6 +313,11 @@ def _district(c, bc, L: Labels, expected_booths: list[str], stats: dict, ex: dic
         if tf or btf:
             types_out.append({"t": t, "f": tf, "v": [_vbt(x).get(t, 0) for x in cands],
                               "bf": btf, "bv": [btv.get(k, 0) for k in keys]})
+            if t == "early":
+                # the feed's own "early" type (without evcEarly/mobileVotingEarly) is early votes cast
+                # outside the district; the projection uses their split for the early votes still to come
+                ov = [int(((x.get("votesByType") or {}).get("early")) or 0) for x in cands]
+                types_out[-1]["ood"] = {"f": sum(ov), "v": ov}
         if t == "ordinary" and has_booths:
             continue
         like.add(tf, tv, btf, btv)
