@@ -57,7 +57,8 @@ def _factors(districts, cur: bool):
     return out
 
 
-POSTAL_LATE = 0.3   # share of postal packs still out (issued less returned) expected back by the deadline
+POSTAL_COUNTED = 0.925  # share of returned postal envelopes that reach the count (7 Dec 2026: districts plateau at 0.92-0.93)
+POSTAL_FORMAL = 0.98
 
 
 def project(districts: list[dict], pev: dict | None = None) -> None:
@@ -141,8 +142,9 @@ def project(districts: list[dict], pev: dict | None = None) -> None:
             if pv and t == "early":
                 exp = (pv.get("early") or 0) * fr
             elif pv and t == "postal":
-                out = max(0, (pv.get("app") or 0) - (pv.get("canc") or 0) - (pv.get("pret") or 0))
-                exp = ((pv.get("pret") or 0) + POSTAL_LATE * out) * fr
+                # the deadline has passed: districts where postals are finished have counted about 92.5% of
+                # the envelopes returned (the rest rejected at the declaration check), about 98% of them formal
+                exp = (pv.get("pret") or 0) * POSTAL_COUNTED * POSTAL_FORMAL
             r = max(0.0, exp - x["f"])
             if r < 1:
                 continue
